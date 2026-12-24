@@ -1,0 +1,11 @@
+{
+  "name": "平邑一中 · 代购下单",
+  "short_name": "平邑代购",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#fff8f0",
+  "theme_color": "#f97316",
+  "icons": [
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}

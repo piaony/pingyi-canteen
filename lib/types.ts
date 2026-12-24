@@ -62,7 +62,9 @@ export interface Order {
   pickupTime?: string;
   pickupLabel?: string;
   riderId?: string;
+  acceptedAt?: string;
   completedAt?: string;
+  rating?: { stars: number; comment?: string; at?: string };
 }
 
 export interface Settings {
@@ -73,6 +75,7 @@ export interface Settings {
   paused: boolean;
   qrUrl: string;
   qrFileId?: string;
+  announcementImage?: string;
   deliveryFee?: number;
   riderQuestions?: string[];
   pickupTimes?: { label: string; time: string }[];

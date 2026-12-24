@@ -16,7 +16,7 @@ function seedBase() {
       cutoff: '11:30', pickup: '12:10',
       pickupPoints: ['东门', '西门', '教学楼大厅', '宿舍楼下'],
       announcement: '今日 11:30 截单，12:10 东门取货。下单后凭订单号向团长付款。',
-      paused: false, qrUrl: '', qrFileId: '', deliveryFee: 2,
+      paused: false, qrUrl: '', qrFileId: '', announcementImage: '', deliveryFee: 2,
       riderQuestions: ['你是否能保证按时送到？', '你熟悉的楼栋/班级是？'],
       pickupTimes: [
         { label: '早上', time: '07:00' },
@@ -252,14 +252,16 @@ function sessionSecret(env) { return env.ADMIN_SECRET || 'pingyi-salt'; }
 function cookieOf(request, name) { const m = (request.headers.get('cookie') || '').match(new RegExp(`${name}=([^;]+)`)); return m ? m[1] : ''; }
 
 async function readDB(env) {
-  const row = await env.DB.prepare('SELECT value FROM kv WHERE key = ?').bind('db').first();
+  const row = await env.DB.prepare('SELECT value, COALESCE(ver, 0) AS ver FROM kv WHERE key = ?').bind('db').first();
   if (!row) {
     const db = seedBase();
     db.users.push(await makeUser({ role: 'director', username: 'piaopiaony', password: 'pyyznb666', name: '董事', status: 'active' }));
+    db.__ver = 0;
     await writeDB(env, db);
     return db;
   }
   const db = JSON.parse(row.value);
+  db.__ver = Number(row.ver || 0);
   db.users = db.users || []; db.invites = db.invites || []; db.logs = db.logs || []; db.loginFails = db.loginFails || {};
   db.settings = { ...seedBase().settings, ...db.settings };
   if (!Array.isArray(db.settings.pickupTimes) || db.settings.pickupTimes.length === 0) db.settings.pickupTimes = seedBase().settings.pickupTimes;
@@ -277,7 +279,20 @@ async function readDB(env) {
   return db;
 }
 async function writeDB(env, db) {
-  await env.DB.prepare('INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').bind('db', JSON.stringify(db)).run();
+  const ver = Number(db.__ver ?? 0);
+  const { __ver, ...clean } = db;
+  const payload = JSON.stringify(clean);
+  if (ver === 0) {
+    await env.DB.prepare('INSERT INTO kv (key, value, ver) VALUES (?, ?, 1) ON CONFLICT(key) DO NOTHING').bind('db', payload).run();
+    const chk = await env.DB.prepare('SELECT COALESCE(ver, 0) AS ver FROM kv WHERE key = ?').bind('db').first();
+    if (!chk || Number(chk.ver) !== 1) throw new Error('CONFLICT');
+    db.__ver = 1;
+    return;
+  }
+  const res = await env.DB.prepare('UPDATE kv SET value = ?, ver = COALESCE(ver, 0) + 1 WHERE key = ? AND COALESCE(ver, 0) = ?').bind(payload, 'db', ver).run();
+  const changes = res?.meta?.changes ?? 0;
+  if (!changes) throw new Error('CONFLICT');
+  db.__ver = ver + 1;
 }
 async function saveFile(env, dataUrl) {
   if (typeof dataUrl !== 'string' || !dataUrl.startsWith('data:')) throw new Error('图片格式不正确');
@@ -286,7 +301,7 @@ async function saveFile(env, dataUrl) {
   const b64 = m[2];
   if (b64.length > 2_000_000) throw new Error('图片太大，请压缩后再上传（不超过 1.5MB）');
   const id = rid('f');
-  await env.DB.prepare('INSERT INTO files (id, mime, data) VALUES (?, ?, ?)').bind(id, m[1], b64).run();
+  await env.DB.prepare('INSERT INTO files (id, mime, data, created_at) VALUES (?, ?, ?, ?)').bind(id, m[1], b64, new Date().toISOString()).run();
   return id;
 }
 async function readFile(env, id) {
@@ -397,6 +412,15 @@ function addLog(db, user, action, detail) {
   db.logs.push({ time: new Date().toISOString(), user: user?.name || user?.username || 'system', role: user?.role || '', action, detail: String(detail || '').slice(0, 200) });
   if (db.logs.length > 300) db.logs = db.logs.slice(-300);
 }
+function snapshotTemplate(db) {
+  const date = todayCN();
+  db.templates = db.templates || {};
+  const snap = {};
+  for (const p of db.products) snap[p.id] = { active: !!p.active, slots: p.slots || [] };
+  db.templates[date] = snap;
+  const keys = Object.keys(db.templates).sort();
+  while (keys.length > 14) delete db.templates[keys.shift()];
+}
 function checkPasswordStrength(pw) {
   if (String(pw).length < 8 || !/[A-Za-z]/.test(pw) || !/\d/.test(pw)) throw new Error('密码至少 8 位，且要包含字母和数字');
 }
@@ -428,6 +452,8 @@ async function handleApi(request, env, url) {
     const body = await request.json().catch(() => ({}));
     const db = await readDB(env);
     if (db.settings.paused) throw new Error('团长暂时关闭了下单，请稍后再试');
+    const recent = db.orders.filter((o) => o.status !== 'cancelled' && Date.now() - new Date(o.createdAt).getTime() < 60000 && ((body.phone && o.phone === String(body.phone).trim()) || (o.name === String(body.name || '').trim() && o.className === String(body.className || '').trim())));
+    if (recent.length > 0) throw new Error('下单太频繁，请 1 分钟后再试');
     if (!body.name?.trim()) throw new Error('请填写姓名');
     if (!body.className?.trim()) throw new Error('请填写班级');
     if (!body.pickupPoint?.trim()) throw new Error('请选择取货点');
@@ -551,13 +577,25 @@ async function handleApi(request, env, url) {
     return json({ ok: true, message: '注册成功，等待审核' });
   }
 
+  if (p === '/api/orders/rate' && method === 'POST') {
+    const body = await request.json().catch(() => ({}));
+    const db = await readDB(env);
+    const order = db.orders.find((o) => o.id === body.id && o.code === String(body.code || ''));
+    if (!order) return fail('订单不存在', 404);
+    const stars = Number(body.stars);
+    if (!Number.isInteger(stars) || stars < 1 || stars > 5) return fail('评分需为 1-5 星', 400);
+    order.rating = { stars, comment: String(body.comment || '').slice(0, 200), at: new Date().toISOString() };
+    await writeDB(env, db);
+    return json({ ok: true, order });
+  }
+
   // ---- rider ----
   if (p === '/api/rider/data' && method === 'GET') {
     const a = await authUser(request, env);
     if (!a || a.user.role !== 'rider') return fail('请先登录送货员账号', 401);
     const orders = a.db.orders;
-    const pending = orders.filter((o) => o.deliveryMethod === 'delivery' && ['paid', 'ready'].includes(o.status)).sort((x, y) => y.createdAt.localeCompare(x.createdAt));
-    const mine = orders.filter((o) => o.riderId === a.user.id && o.status === 'completed').sort((x, y) => (y.completedAt || '').localeCompare(x.completedAt || ''));
+    const pending = orders.filter((o) => o.deliveryMethod === 'delivery' && ['paid', 'ready'].includes(o.status) && !o.riderId).sort((x, y) => y.createdAt.localeCompare(x.createdAt));
+    const mine = orders.filter((o) => o.riderId === a.user.id && o.status !== 'cancelled').sort((x, y) => (y.acceptedAt || y.createdAt).localeCompare(x.acceptedAt || x.createdAt));
     return json({ user: publicUser(a.user), pending, mine });
   }
   if (p === '/api/rider/action' && method === 'POST') {
@@ -567,9 +605,17 @@ async function handleApi(request, env, url) {
     const order = a.db.orders.find((o) => o.id === body.orderId);
     if (!order) return fail('订单不存在', 404);
     if (order.deliveryMethod !== 'delivery') return fail('不是送货订单', 400);
+    if (body.action === 'accept') {
+      if (order.riderId && order.riderId !== a.user.id) return fail('该订单已被其他骑手接单', 400);
+      if (!['paid', 'ready'].includes(order.status)) return fail('订单状态不可接单', 400);
+      order.riderId = a.user.id;
+      order.acceptedAt = new Date().toISOString();
+      await writeDB(env, a.db);
+      return json({ ok: true, order });
+    }
+    if (order.riderId !== a.user.id) return fail('请先接单', 400);
     if (!['paid', 'ready'].includes(order.status)) return fail('订单状态不可配送', 400);
     order.status = 'completed';
-    order.riderId = a.user.id;
     order.completedAt = new Date().toISOString();
     a.user.earnings = Math.round(((a.user.earnings || 0) + (order.deliveryFee || 0)) * 100) / 100;
     await writeDB(env, a.db);
@@ -642,6 +688,7 @@ async function handleApi(request, env, url) {
       if (s.pickup !== undefined) next.pickup = /^\d{2}:\d{2}$/.test(s.pickup) ? s.pickup : cur.pickup;
       if (s.pickupPoints !== undefined) next.pickupPoints = (Array.isArray(s.pickupPoints) ? s.pickupPoints : []).map((x) => String(x).trim()).filter(Boolean).slice(0, 10);
       if (s.announcement !== undefined) next.announcement = String(s.announcement || '').slice(0, 300);
+      if (s.announcementImage !== undefined) next.announcementImage = String(s.announcementImage || '').slice(0, 80);
       if (s.paused !== undefined) next.paused = !!s.paused;
       if (s.qrUrl !== undefined) next.qrUrl = String(s.qrUrl || '').slice(0, 500);
       if (s.qrFileId !== undefined) next.qrFileId = String(s.qrFileId || '').slice(0, 80);
@@ -683,12 +730,14 @@ async function handleApi(request, env, url) {
       if (!clean.name || !clean.category) throw new Error('商品名称和分类必填');
       const idx = db.products.findIndex((x) => x.id === clean.id);
       if (idx >= 0) db.products[idx] = clean; else db.products.push(clean);
+      snapshotTemplate(db);
       addLog(db, a.user, 'product-save', clean.name);
       await writeDB(env, db);
       return json({ product: clean });
     }
     if (body.action === 'product-delete') {
       db.products = db.products.filter((x) => x.id !== body.id);
+      snapshotTemplate(db);
       addLog(db, a.user, 'product-delete', body.id);
       await writeDB(env, db);
       return json({ ok: true });
@@ -733,6 +782,7 @@ async function handleApi(request, env, url) {
       if (!m) throw new Error('商家不存在');
       m.active = !!body.active;
       db.products = db.products.map((pr) => (pr.merchantId === m.id ? { ...pr, active: !!body.active } : pr));
+      snapshotTemplate(db);
       addLog(db, a.user, body.active ? 'merchant-publish' : 'merchant-unpublish', m.name);
       await writeDB(env, db);
       return json({ ok: true });
@@ -747,6 +797,71 @@ async function handleApi(request, env, url) {
       addLog(db, a.user, 'reset-password', u.username);
       await writeDB(env, db);
       return json({ ok: true });
+    }
+    if (body.action === 'cleanup-files') {
+      const used = new Set();
+      for (const o of db.orders) { if (o.proofFileId) used.add(o.proofFileId); if (o.cashProofFileId) used.add(o.cashProofFileId); }
+      if (db.settings.qrFileId) used.add(db.settings.qrFileId);
+      if (db.settings.announcementImage) used.add(db.settings.announcementImage);
+      for (const p of db.products) if (p.image) used.add(p.image);
+      const rows = await env.DB.prepare('SELECT id FROM files').all();
+      let removed = 0;
+      for (const r of (rows.results || [])) {
+        if (!used.has(r.id)) { await env.DB.prepare('DELETE FROM files WHERE id = ?').bind(r.id).run(); removed++; }
+      }
+      addLog(db, a.user, 'cleanup-files', `removed ${removed}`);
+      return json({ removed });
+    }
+    if (body.action === 'restore-template') {
+      const templates = db.templates || {};
+      const dates = Object.keys(templates).sort();
+      const today = todayCN();
+      const prev = [...dates].reverse().find((d) => d !== today);
+      if (!prev) throw new Error('没有可用的历史模板（至少需要前一天的数据）');
+      const snap = templates[prev];
+      let count = 0;
+      db.products = db.products.map((p) => {
+        if (snap[p.id]) { count++; return { ...p, active: !!snap[p.id].active, slots: Array.isArray(snap[p.id].slots) ? snap[p.id].slots : p.slots }; }
+        return p;
+      });
+      snapshotTemplate(db);
+      addLog(db, a.user, 'restore-template', prev);
+      await writeDB(env, db);
+      return json({ ok: true, date: prev, count });
+    }
+    if (body.action === 'import-products') {
+      const list = Array.isArray(body.products) ? body.products : [];
+      if (list.length === 0) throw new Error('没有可导入的商品');
+      const labels = db.settings.pickupTimes.map((t) => t.label);
+      const clean = list.map((pr, i) => ({
+        id: String(pr.id || `p-${Date.now().toString(36)}-${i}`),
+        name: String(pr.name || '').trim().slice(0, 40),
+        category: String(pr.category || '').trim().slice(0, 20),
+        merchantId: String(pr.merchantId || '').slice(0, 40),
+        price: Math.max(0, Number(pr.price) || 0),
+        spec: String(pr.spec || '').slice(0, 40),
+        stock: Math.max(0, Math.floor(Number(pr.stock) || 50)),
+        active: pr.active !== false,
+        sort: i + 1,
+        emoji: String(pr.emoji || '🍽️').slice(0, 8),
+        slots: Array.isArray(pr.slots) && pr.slots.length ? pr.slots.filter((x) => labels.includes(x)) : labels,
+        options: Array.isArray(pr.options) ? pr.options.map((o) => ({ name: String(o.name || '').slice(0, 10), choices: (Array.isArray(o.choices) ? o.choices : []).map((c) => ({ label: String(c.label || '').slice(0, 16), price: Math.max(0, Number(c.price) || 0) })).filter((c) => c.label).slice(0, 20) })).filter((o) => o.name && o.choices.length).slice(0, 3) : [],
+        flavors: Array.isArray(pr.flavors) ? pr.flavors.map((x) => String(x).trim().slice(0, 20)).filter(Boolean).slice(0, 60) : [],
+        image: String(pr.image || '').slice(0, 80),
+      })).filter((x) => x.name && x.price > 0);
+      if (clean.length === 0) throw new Error('没有有效的商品行');
+      if (body.replace) {
+        const ms = Array.isArray(body.merchants) ? body.merchants : [];
+        db.merchants = ms.map((m, i) => ({ id: String(m.id || `m-${Date.now().toString(36)}-${i}`), name: String(m.name || '').trim().slice(0, 30), emoji: String(m.emoji || '🏪').slice(0, 8), desc: String(m.desc || '').slice(0, 60), active: m.active !== false, sort: i + 1 })).filter((m) => m.name);
+        db.products = clean;
+      } else {
+        const existingIds = new Set(db.products.map((p) => p.id));
+        db.products = [...db.products.filter((p) => !clean.some((c) => c.id === p.id)), ...clean];
+      }
+      snapshotTemplate(db);
+      addLog(db, a.user, 'import-products', `${clean.length} products`);
+      await writeDB(env, db);
+      return json({ ok: true, count: clean.length });
     }
     if (body.action === 'restore') {
       if (a.user.role !== 'director') throw new Error('只有董事可以恢复数据');
@@ -773,7 +888,13 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(request);
-    try { return await handleApi(request, env, url); }
-    catch (e) { return fail(e instanceof Error ? e.message : '服务器开小差了', 400); }
+    for (let i = 0; i < 4; i++) {
+      try { return await handleApi(request.clone(), env, url); }
+      catch (e) {
+        if (e instanceof Error && e.message === 'CONFLICT') { await new Promise((r) => setTimeout(r, 20 + Math.random() * 60)); continue; }
+        return fail(e instanceof Error ? e.message : '服务器开小差了', 400);
+      }
+    }
+    return fail('系统繁忙，请重试', 409);
   },
 };

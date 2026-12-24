@@ -61,9 +61,15 @@ export default function RiderPage() {
   }
 
   async function complete(orderId: string) {
-    const res = await fetch('/api/rider/action', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ orderId }) });
+    const res = await fetch('/api/rider/action', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ orderId, action: 'complete' }) });
     const d = await res.json().catch(() => ({}));
     if (!res.ok) return setError(d.error || '操作失败');
+    await loadRider();
+  }
+  async function accept(orderId: string) {
+    const res = await fetch('/api/rider/action', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ orderId, action: 'accept' }) });
+    const d = await res.json().catch(() => ({}));
+    if (!res.ok) return setError(d.error || '接单失败');
     await loadRider();
   }
 
@@ -77,7 +83,7 @@ export default function RiderPage() {
           <div className="top-links"><Link href="/">菜单</Link><button onClick={async () => { await fetch('/api/auth/logout', { method: 'POST' }); setMe(null); }}>退出</button></div>
         </div>
         {error && <div className="error">{error}</div>}
-        <div className="page-title">待配送</div>
+        <div className="page-title">待接单</div>
         {pending.length === 0 && <div className="empty">暂无待配送订单</div>}
         {pending.map((o) => (
           <div className="admin-order" key={o.id}>
@@ -85,15 +91,20 @@ export default function RiderPage() {
             <div className="order-meta">地址：{o.deliveryAddress}<br />电话：{o.phone || '未填'}{o.preorder ? ` · 预订 ${o.pickupDate} ${o.pickupTime}` : ''}</div>
             <div className="order-items">{o.items.map((it, i) => <div key={i}><span>{it.name} × {it.qty}</span><span>¥{it.price * it.qty}</span></div>)}</div>
             <div className="total-row" style={{ margin: '8px 0 0' }}><span className="muted">合计</span><b>¥{o.total}</b></div>
-            <div className="admin-actions"><button className="btn small" onClick={() => complete(o.id)}>我已送达（得 ¥{o.deliveryFee || 0}）</button></div>
+            <div className="admin-actions"><button className="btn small" onClick={() => accept(o.id)}>接单（得 ¥{o.deliveryFee || 0}）</button></div>
           </div>
         ))}
-        <div className="page-title" style={{ marginTop: 18 }}>我已送达</div>
-        {mine.length === 0 && <div className="empty">还没有完成的配送</div>}
+        <div className="page-title" style={{ marginTop: 18 }}>我的配送</div>
+        {mine.length === 0 && <div className="empty">还没有接单</div>}
         {mine.map((o) => (
           <div className="admin-order" key={o.id}>
-            <div className="order-head"><span className="code">{o.code}</span><span className="badge completed">已送达</span></div>
-            <div className="order-meta">{o.deliveryAddress} · 酬劳 ¥{o.deliveryFee || 0}</div>
+            <div className="order-head"><span className="code">{o.code} · {o.name}（{o.className}）</span><span className={`badge ${o.status === 'completed' ? 'completed' : 'paid'}`}>{o.status === 'completed' ? '已送达' : '配送中'}</span></div>
+            <div className="order-meta">地址：{o.deliveryAddress}<br />电话：{o.phone || '未填'}{o.preorder ? ` · 预订 ${o.pickupDate} ${o.pickupTime}` : ''}</div>
+            <div className="order-items">{o.items.map((it, i) => <div key={i}><span>{it.name} × {it.qty}</span><span>¥{it.price * it.qty}</span></div>)}</div>
+            <div className="total-row" style={{ margin: '8px 0 0' }}><span className="muted">合计</span><b>¥{o.total}</b></div>
+            {o.status !== 'completed' && (
+              <div className="admin-actions"><button className="btn small" onClick={() => complete(o.id)}>我已送达（得 ¥{o.deliveryFee || 0}）</button></div>
+            )}
           </div>
         ))}
       </div>

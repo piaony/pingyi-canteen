@@ -23,6 +23,12 @@ export default function HomePage() {
   const [loading, setLoading] = useState(true);
   const [modal, setModal] = useState<ModalState | null>(null);
   const [search, setSearch] = useState('');
+  const [tick, setTick] = useState(0);
+
+  useEffect(() => {
+    const t = setInterval(() => setTick((x) => x + 1), 30000);
+    return () => clearInterval(t);
+  }, []);
 
   useEffect(() => {
     setCart(loadCart());
@@ -60,6 +66,19 @@ export default function HomePage() {
   }, [merchantProducts, cat, search]);
 
   const closed = !!settings && settings.paused;
+
+  const nextSlot = useMemo(() => {
+    if (!settings?.pickupTimes?.length) return null;
+    const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Shanghai', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(new Date());
+    const cur = Number(parts.find((p) => p.type === 'hour')?.value ?? 0) * 60 + Number(parts.find((p) => p.type === 'minute')?.value ?? 0);
+    const sorted = [...settings.pickupTimes]
+      .map((t) => { const [h, m] = t.time.split(':').map(Number); return { ...t, mins: h * 60 + m }; })
+      .sort((a, b) => a.mins - b.mins);
+    const next = sorted.find((t) => t.mins > cur);
+    const target = next ?? sorted[0];
+    const diff = next ? target.mins - cur : 24 * 60 - cur + target.mins;
+    return { label: target.label, time: target.time, tomorrow: !next, diff };
+  }, [settings, tick]);
 
   function updateCart(next: Cart) {
     setCart(next);
@@ -125,8 +144,14 @@ export default function HomePage() {
         </div>
       )}
 
+      {settings?.announcementImage && (
+        <img src={`/api/file?id=${settings.announcementImage}`} alt="公告图片" style={{ width: '100%', borderRadius: 12, marginBottom: 10, border: '1px solid var(--line)' }} />
+      )}
       {settings && (
         <div className="meta-row">
+          {nextSlot && (
+            <span className="meta-pill">⏳ {nextSlot.tomorrow ? '明天 ' : ''}{nextSlot.label} {nextSlot.time} · 还有 {Math.floor(nextSlot.diff / 60)} 小时 {nextSlot.diff % 60} 分</span>
+          )}
           {(settings.pickupTimes ?? []).map((t) => (
             <span className="meta-pill" key={t.label + t.time}>🕐 {t.label} {t.time}</span>
           ))}

@@ -4,6 +4,9 @@ import './globals.css';
 export const metadata: Metadata = {
   title: '平邑一中 · 代购下单',
   description: '校园代购：糖葫芦、麻辣烫、奶茶、小吃，手机下单，自动汇总。',
+  manifest: '/manifest.webmanifest',
+  icons: { icon: '/icon.svg', apple: '/icon.svg' },
+  appleWebApp: { capable: true, title: '平邑代购', statusBarStyle: 'default' },
 };
 
 export const viewport: Viewport = {

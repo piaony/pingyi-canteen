@@ -6,6 +6,7 @@ import type { Merchant, Order, OrderStatus, Product, Settings } from '@/lib/type
 import { STATUS_LABEL } from '@/lib/types';
 import type { SummaryRow } from '@/lib/summary';
 import { uploadImage } from '@/lib/upload';
+import { parseCSV, parseXlsx, rowsToMenu } from '@/lib/importExcel';
 
 interface UserInfo { id: string; username: string; name: string; status: string; phone?: string; className?: string; answers?: string[]; }
 interface InviteInfo { token: string; used: boolean; createdAt: string; }
@@ -108,6 +109,7 @@ export default function AdminPage() {
   const [orderDate, setOrderDate] = useState('');
   const [orderQuery, setOrderQuery] = useState('');
   const [selectedOrders, setSelectedOrders] = useState<Record<string, boolean>>({});
+  const [importReplace, setImportReplace] = useState(true);
 
   async function load() {
     const res = await api('/api/admin/data', { cache: 'no-store' });
@@ -219,6 +221,26 @@ export default function AdminPage() {
     const np = window.prompt(`给 ${uname} 设置新密码（至少 8 位，含字母和数字）`);
     if (!np) return;
     action({ action: 'reset-password', userId, newPassword: np }, '密码已重置');
+  }
+  async function importMenuFile(e: React.ChangeEvent<HTMLInputElement>) {
+    const f = e.target.files?.[0]; if (!f) return;
+    setUploading(true); setError('');
+    try {
+      const rows = /\.csv$/i.test(f.name) ? parseCSV(await f.text()) : await parseXlsx(f);
+      const slotLabels = (settingsDraft?.pickupTimes ?? []).map((t) => t.label);
+      const menu = rowsToMenu(rows, slotLabels);
+      if (menu.products.length === 0) throw new Error('没有解析到商品，请检查表格格式（商家/分类/规格/价格）');
+      if (!window.confirm(`解析到 ${menu.merchants.length} 个商家、${menu.products.length} 个商品，${importReplace ? '将清空现有商品和商家后导入' : '将追加/覆盖同 id 商品'}。继续吗？`)) return;
+      await action({ action: 'import-products', ...menu, replace: importReplace }, `已导入 ${menu.products.length} 个商品`);
+    } catch (err) { setError(err instanceof Error ? err.message : '导入失败'); }
+    finally { setUploading(false); }
+  }
+  async function uploadAnnouncementImage(e: React.ChangeEvent<HTMLInputElement>) {
+    const f = e.target.files?.[0]; if (!f) return;
+    setUploading(true); setError('');
+    try { const id = await uploadImage(f); await saveSettings({ announcementImage: id }, '公告图片已保存'); }
+    catch (err) { setError(err instanceof Error ? err.message : '上传失败'); }
+    finally { setUploading(false); }
   }
   function downloadBackup() {
     window.open('/api/admin/backup', '_blank');
@@ -398,6 +420,8 @@ export default function AdminPage() {
               <div className="total-row" style={{ margin: '8px 0 0' }}><span className="muted">合计</span><b>¥{o.total}</b></div>
               <div className="order-meta" style={{ marginTop: 6 }}>
                 付款凭证：{o.proofFileId ? <a href={`/api/file?id=${o.proofFileId}`} target="_blank" rel="noreferrer">查看截图</a> : '未上传'}
+                {o.riderId && <> · 送货员：{data.riders.find((r) => r.id === o.riderId)?.name || data.riders.find((r) => r.id === o.riderId)?.username || '已接单'}</>}
+                {o.rating && <><br />评价：{'★'.repeat(o.rating.stars)}{'☆'.repeat(5 - o.rating.stars)} {o.rating.comment || ''}</>}
                 {o.paymentMethod === 'cash' && <> · 团长收款凭证：{o.cashProofFileId ? <a href={`/api/file?id=${o.cashProofFileId}`} target="_blank" rel="noreferrer">查看照片</a> : '未上传'}</>}
               </div>
               {o.paymentMethod === 'cash' && !o.cashProofFileId && (
@@ -419,6 +443,14 @@ export default function AdminPage() {
 
       {tab === 'products' && (
         <div>
+          <div className="card" style={{ marginBottom: 10 }}>
+            <b>批量导入商品（Excel / CSV）</b>
+            <div className="field" style={{ marginTop: 8 }}>
+              <input type="file" accept=".xlsx,.csv" disabled={uploading} onChange={importMenuFile} />
+            </div>
+            <label className="check"><input type="checkbox" checked={importReplace} onChange={(e) => setImportReplace(e.target.checked)} />导入前清空现有商品和商家</label>
+            <p className="muted" style={{ marginTop: 6 }}>表格需含：商家/商品、分类、规格（SKU）、价格 列（与价格表格式一致）。</p>
+          </div>
           <div className="field"><input value={productSearch} onChange={(e) => setProductSearch(e.target.value)} placeholder="搜索商品名称或分类" /></div>
           {groupedProducts.map((g) => {
             const open = openMerchants[g.key] ?? false;
@@ -501,6 +533,10 @@ export default function AdminPage() {
 
       {tab === 'merchants' && (
         <div>
+          <div className="card" style={{ marginBottom: 10, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+            <span className="muted">每日上架状态会自动保存，可一键恢复前一天的上架/时段状态</span>
+            <button className="btn small" disabled={busy} onClick={() => { if (window.confirm('确定用前一天的模板覆盖当前上架与时段状态吗？')) action({ action: 'restore-template' }, '已恢复昨日模板'); }}>恢复昨日模板</button>
+          </div>
           {merchantsDraft.map((m, idx) => {
             const count = productsDraft.filter((p) => p.merchantId === m.id).length;
             const activeCount = productsDraft.filter((p) => p.merchantId === m.id && p.active).length;
@@ -536,6 +572,11 @@ export default function AdminPage() {
           <div className="card" style={{ marginBottom: 10 }}>
             <b>首页公告</b>
             <div className="field" style={{ marginTop: 8 }}><textarea value={s.announcement} onChange={(e) => setSettingsDraft({ ...s, announcement: e.target.value })} placeholder="学生打开首页会看到" /></div>
+            <div className="field">
+              <label>公告图片（选填，本地上传）</label>
+              <input type="file" accept="image/*" disabled={uploading} onChange={uploadAnnouncementImage} />
+              {s.announcementImage && <img src={`/api/file?id=${s.announcementImage}`} alt="公告图" style={{ width: 120, borderRadius: 8, marginTop: 6 }} />}
+            </div>
             <button className="btn small" disabled={busy} onClick={() => saveSettings({ announcement: s.announcement }, '公告已保存')}>保存公告</button>
           </div>
 
@@ -660,6 +701,11 @@ export default function AdminPage() {
               </label>
             </div>
             <p className="muted" style={{ marginTop: 8 }}>导入会覆盖当前商品、订单和设置（账号保留）。</p>
+          </div>
+          <div className="card" style={{ marginBottom: 10 }}>
+            <b>图片清理</b>
+            <p className="muted" style={{ marginTop: 6 }}>删除未被订单、商品或设置引用的图片文件，释放数据库空间。</p>
+            <button className="btn small" disabled={busy} onClick={() => { if (window.confirm('确定清理无用图片吗？')) action({ action: 'cleanup-files' }, '清理完成'); }}>清理无用图片</button>
           </div>
           <div className="card">
             <b>操作日志</b>
