@@ -22,6 +22,7 @@ export default function HomePage() {
   const [cat, setCat] = useState('全部');
   const [loading, setLoading] = useState(true);
   const [modal, setModal] = useState<ModalState | null>(null);
+  const [search, setSearch] = useState('');
 
   useEffect(() => {
     setCart(loadCart());
@@ -52,10 +53,11 @@ export default function HomePage() {
     () => ['全部', ...Array.from(new Set(merchantProducts.map((p) => p.category)))],
     [merchantProducts],
   );
-  const visible = useMemo(
-    () => (cat === '全部' ? merchantProducts : merchantProducts.filter((p) => p.category === cat)),
-    [merchantProducts, cat],
-  );
+  const visible = useMemo(() => {
+    const base = cat === '全部' ? merchantProducts : merchantProducts.filter((p) => p.category === cat);
+    const q = search.trim().toLowerCase();
+    return q ? base.filter((p) => p.name.toLowerCase().includes(q) || (p.category || '').toLowerCase().includes(q)) : base;
+  }, [merchantProducts, cat, search]);
 
   const closed = !!settings && settings.paused;
 
@@ -132,6 +134,9 @@ export default function HomePage() {
         </div>
       )}
 
+      <div className="field" style={{ marginBottom: 8 }}>
+        <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="搜索商品，如 奶茶 / 炒酸奶 / 三明治" />
+      </div>
       <div className="tabs">
         {slotLabels.map((label) => (
           <button
@@ -179,7 +184,7 @@ export default function HomePage() {
             const minPrice = p.options?.length ? Math.min(...p.options[0].choices.map((c) => c.price)) : p.price;
             return (
               <div className={`card product ${soldOut ? 'out' : ''}`} key={p.id}>
-                <div className="emoji">{p.emoji || '🍽️'}</div>
+                {p.image ? <img src={`/api/file?id=${p.image}`} alt={p.name} style={{ width: '100%', height: 84, objectFit: 'cover', borderRadius: 10 }} /> : <div className="emoji">{p.emoji || '🍽️'}</div>}
                 <h3>{p.name}</h3>
                 <div className="spec">{p.spec || (p.flavors?.length ? `可选口味 ${p.flavors.length} 种` : '')}</div>
                 <div className="stock">{soldOut ? '已售罄' : `剩 ${p.stock} 份`}</div>

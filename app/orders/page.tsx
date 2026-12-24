@@ -10,6 +10,7 @@ export default function OrdersPage() {
   const [orders, setOrders] = useState<Order[]>([]);
   const [searched, setSearched] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [notice, setNotice] = useState('');
 
   async function search(key: string) {
     if (!key.trim()) return;
@@ -32,6 +33,23 @@ export default function OrdersPage() {
     }
   }, []);
 
+  useEffect(() => {
+    if (!q.trim()) return;
+    const t = setInterval(async () => {
+      try {
+        const res = await fetch(`/api/orders?q=${encodeURIComponent(q.trim())}`);
+        const data = await res.json();
+        const next: Order[] = data.orders ?? [];
+        setOrders((prev) => {
+          const changed = prev.some((o) => next.find((n) => n.id === o.id && n.status !== o.status));
+          if (changed) setNotice('订单状态有更新，请查看最新状态');
+          return next;
+        });
+      } catch {}
+    }, 20000);
+    return () => clearInterval(t);
+  }, [q]);
+
   return (
     <div className="wrap">
       <div className="topbar">
@@ -47,6 +65,7 @@ export default function OrdersPage() {
         </div>
       </div>
 
+      {notice && <div className="notice">{notice}</div>}
       <div className="card" style={{ marginBottom: 12 }}>
         <div className="field">
           <label>订单号 / 手机号</label>

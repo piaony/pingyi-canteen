@@ -18,6 +18,7 @@ export interface Product {
   slots?: string[];
   options?: { name: string; choices: { label: string; price: number }[] }[];
   flavors?: string[];
+  image?: string;
   price: number;
   spec?: string;
   stock: number;

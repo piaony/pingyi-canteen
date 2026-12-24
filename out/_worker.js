@@ -260,7 +260,7 @@ async function readDB(env) {
     return db;
   }
   const db = JSON.parse(row.value);
-  db.users = db.users || []; db.invites = db.invites || [];
+  db.users = db.users || []; db.invites = db.invites || []; db.logs = db.logs || []; db.loginFails = db.loginFails || {};
   db.settings = { ...seedBase().settings, ...db.settings };
   if (!Array.isArray(db.settings.pickupTimes) || db.settings.pickupTimes.length === 0) db.settings.pickupTimes = seedBase().settings.pickupTimes;
   if (!Array.isArray(db.settings.categories) || db.settings.categories.length === 0) db.settings.categories = seedBase().settings.categories;
@@ -392,6 +392,14 @@ async function authUser(request, env) {
   return { user: u, db };
 }
 function publicUser(u) { return { id: u.id, role: u.role, username: u.username, name: u.name, status: u.status, phone: u.phone, className: u.className, earnings: u.earnings || 0 }; }
+function addLog(db, user, action, detail) {
+  db.logs = db.logs || [];
+  db.logs.push({ time: new Date().toISOString(), user: user?.name || user?.username || 'system', role: user?.role || '', action, detail: String(detail || '').slice(0, 200) });
+  if (db.logs.length > 300) db.logs = db.logs.slice(-300);
+}
+function checkPasswordStrength(pw) {
+  if (String(pw).length < 8 || !/[A-Za-z]/.test(pw) || !/\d/.test(pw)) throw new Error('密码至少 8 位，且要包含字母和数字');
+}
 
 async function handleApi(request, env, url) {
   const p = url.pathname;
@@ -487,9 +495,19 @@ async function handleApi(request, env, url) {
   if (p === '/api/auth/login' && method === 'POST') {
     const body = await request.json().catch(() => ({}));
     const db = await readDB(env);
-    const u = db.users.find((x) => x.username === String(body.username || '').trim());
+    const uname = String(body.username || '').trim();
+    const lf = (db.loginFails || {})[uname.toLowerCase()];
+    if (lf && lf.until > Date.now()) return fail(`尝试次数过多，请 ${Math.ceil((lf.until - Date.now()) / 60000)} 分钟后再试`, 429);
+    const u = db.users.find((x) => x.username === uname);
     if (!u) return fail('账号或密码错误', 401);
-    if ((await hashPassword(String(body.password || ''), u.salt)) !== u.passwordHash) return fail('账号或密码错误', 401);
+    if ((await hashPassword(String(body.password || ''), u.salt)) !== u.passwordHash) {
+      const prev = lf && lf.count ? lf.count : 0;
+      const count = prev + 1;
+      db.loginFails = { ...(db.loginFails || {}), [uname.toLowerCase()]: { count, until: count >= 5 ? Date.now() + 600000 : 0 } };
+      await writeDB(env, db);
+      return fail('账号或密码错误', 401);
+    }
+    if (db.loginFails && db.loginFails[uname.toLowerCase()]) { delete db.loginFails[uname.toLowerCase()]; await writeDB(env, db); }
     if (u.status === 'pending') return fail('账号待审核，请等待董事/团长通过', 403);
     if (u.status !== 'active') return fail('账号未通过审核', 403);
     const token = await signSession({ uid: u.id, exp: Date.now() + 7 * 86400000 }, sessionSecret(env));
@@ -510,7 +528,7 @@ async function handleApi(request, env, url) {
     const username = String(body.username || '').trim();
     if (!/^[a-zA-Z0-9_]{3,20}$/.test(username)) return fail('用户名需为 3-20 位字母数字下划线', 400);
     if (db.users.some((u) => u.username === username)) return fail('用户名已存在', 400);
-    if (String(body.password || '').length < 6) return fail('密码至少 6 位', 400);
+    try { checkPasswordStrength(body.password); } catch (e) { return fail(e.message, 400); }
     const u = await makeUser({ role: 'leader', username, password: String(body.password), name: String(body.name || '').trim(), phone: String(body.phone || '').trim(), status: 'pending' });
     db.users.push(u);
     inv.used = true; inv.usedBy = u.id;
@@ -523,7 +541,7 @@ async function handleApi(request, env, url) {
     const username = String(body.username || '').trim();
     if (!/^[a-zA-Z0-9_]{3,20}$/.test(username)) return fail('用户名需为 3-20 位字母数字下划线', 400);
     if (db.users.some((u) => u.username === username)) return fail('用户名已存在', 400);
-    if (String(body.password || '').length < 6) return fail('密码至少 6 位', 400);
+    try { checkPasswordStrength(body.password); } catch (e) { return fail(e.message, 400); }
     const qs = db.settings.riderQuestions || [];
     const answers = Array.isArray(body.answers) ? body.answers.map((x) => String(x).slice(0, 200)) : [];
     if (qs.some((_, i) => !String(answers[i] || '').trim())) return fail('请回答全部问题', 400);
@@ -578,6 +596,7 @@ async function handleApi(request, env, url) {
       pendingRiders: db.users.filter((u) => u.role === 'rider' && u.status === 'pending').map((u) => ({ ...publicUser(u), answers: u.answers })),
       riders: db.users.filter((u) => u.role === 'rider' && u.status === 'active').map(publicUser),
       invites: db.invites.slice(-20).reverse(),
+      logs: (db.logs || []).slice(-100).reverse(),
       isDirector: a.user.role === 'director',
     });
   }
@@ -599,6 +618,7 @@ async function handleApi(request, env, url) {
         for (const it of order.items) { const pr = db.products.find((x) => x.id === it.productId); pr.stock -= it.qty; }
       }
       order.status = body.status;
+      addLog(db, a.user, 'order-status', `${order.code} -> ${body.status}`);
       await writeDB(env, db);
       return json({ order });
     }
@@ -610,34 +630,35 @@ async function handleApi(request, env, url) {
       const f = await env.DB.prepare('SELECT id FROM files WHERE id = ?').bind(body.fileId).first();
       if (!f) throw new Error('文件不存在');
       order.cashProofFileId = body.fileId;
+      addLog(db, a.user, 'cash-proof', order.code);
       await writeDB(env, db);
       return json({ order });
     }
     if (body.action === 'settings') {
       const s = body.settings || {};
-      db.settings = {
-        cutoff: /^\d{2}:\d{2}$/.test(s.cutoff) ? s.cutoff : '11:30',
-        pickup: /^\d{2}:\d{2}$/.test(s.pickup) ? s.pickup : '12:10',
-        pickupPoints: (Array.isArray(s.pickupPoints) ? s.pickupPoints : []).map((x) => String(x).trim()).filter(Boolean).slice(0, 10),
-        announcement: String(s.announcement || '').slice(0, 300),
-        paused: !!s.paused,
-        qrUrl: String(s.qrUrl || '').slice(0, 500),
-        qrFileId: String(s.qrFileId || '').slice(0, 80),
-        deliveryFee: Math.max(0, Number(s.deliveryFee) || 0),
-        riderQuestions: (Array.isArray(s.riderQuestions) ? s.riderQuestions : []).map((x) => String(x).trim()).filter(Boolean).slice(0, 10),
-        pickupTimes: (Array.isArray(s.pickupTimes) ? s.pickupTimes : [])
-          .map((x) => ({ label: String(x.label || '').trim().slice(0, 12), time: String(x.time || '') }))
-          .filter((x) => x.label && /^\d{2}:\d{2}$/.test(x.time)).slice(0, 12),
-        categories: (Array.isArray(s.categories) ? s.categories : []).map((x) => String(x).trim()).filter(Boolean).slice(0, 20),
-      };
-      if (db.settings.pickupPoints.length === 0) db.settings.pickupPoints = ['东门'];
-      if (db.settings.pickupTimes.length === 0) db.settings.pickupTimes = [{ label: '取货', time: '12:10' }];
-      if (db.settings.categories.length === 0) db.settings.categories = ['商品'];
-      const labels = db.settings.pickupTimes.map((t) => t.label);
+      const cur = db.settings;
+      const next = { ...cur };
+      if (s.cutoff !== undefined) next.cutoff = /^\d{2}:\d{2}$/.test(s.cutoff) ? s.cutoff : cur.cutoff;
+      if (s.pickup !== undefined) next.pickup = /^\d{2}:\d{2}$/.test(s.pickup) ? s.pickup : cur.pickup;
+      if (s.pickupPoints !== undefined) next.pickupPoints = (Array.isArray(s.pickupPoints) ? s.pickupPoints : []).map((x) => String(x).trim()).filter(Boolean).slice(0, 10);
+      if (s.announcement !== undefined) next.announcement = String(s.announcement || '').slice(0, 300);
+      if (s.paused !== undefined) next.paused = !!s.paused;
+      if (s.qrUrl !== undefined) next.qrUrl = String(s.qrUrl || '').slice(0, 500);
+      if (s.qrFileId !== undefined) next.qrFileId = String(s.qrFileId || '').slice(0, 80);
+      if (s.deliveryFee !== undefined) next.deliveryFee = Math.max(0, Number(s.deliveryFee) || 0);
+      if (s.riderQuestions !== undefined) next.riderQuestions = (Array.isArray(s.riderQuestions) ? s.riderQuestions : []).map((x) => String(x).trim()).filter(Boolean).slice(0, 10);
+      if (s.pickupTimes !== undefined) next.pickupTimes = (Array.isArray(s.pickupTimes) ? s.pickupTimes : []).map((x) => ({ label: String(x.label || '').trim().slice(0, 12), time: String(x.time || '') })).filter((x) => x.label && /^\d{2}:\d{2}$/.test(x.time)).slice(0, 12);
+      if (s.categories !== undefined) next.categories = (Array.isArray(s.categories) ? s.categories : []).map((x) => String(x).trim()).filter(Boolean).slice(0, 20);
+      if (next.pickupPoints.length === 0) next.pickupPoints = ['东门'];
+      if (next.pickupTimes.length === 0) next.pickupTimes = [{ label: '取货', time: '12:10' }];
+      if (next.categories.length === 0) next.categories = ['商品'];
+      db.settings = next;
+      const labels = next.pickupTimes.map((t) => t.label);
       db.products = db.products.map((pr) => {
         const valid = (Array.isArray(pr.slots) ? pr.slots : []).filter((x) => labels.includes(x));
         return { ...pr, slots: valid.length ? valid : labels };
       });
+      addLog(db, a.user, 'settings', Object.keys(s).join(','));
       await writeDB(env, db);
       return json({ settings: db.settings });
     }
@@ -657,15 +678,18 @@ async function handleApi(request, env, url) {
           choices: (Array.isArray(o.choices) ? o.choices : []).map((c) => ({ label: String(c.label || '').slice(0, 16), price: Math.max(0, Number(c.price) || 0) })).filter((c) => c.label).slice(0, 20),
         })).filter((o) => o.name && o.choices.length).slice(0, 3) : [],
         flavors: Array.isArray(product.flavors) ? product.flavors.map((x) => String(x).trim().slice(0, 20)).filter(Boolean).slice(0, 60) : [],
+        image: String(product.image || '').slice(0, 80),
       };
       if (!clean.name || !clean.category) throw new Error('商品名称和分类必填');
       const idx = db.products.findIndex((x) => x.id === clean.id);
       if (idx >= 0) db.products[idx] = clean; else db.products.push(clean);
+      addLog(db, a.user, 'product-save', clean.name);
       await writeDB(env, db);
       return json({ product: clean });
     }
     if (body.action === 'product-delete') {
       db.products = db.products.filter((x) => x.id !== body.id);
+      addLog(db, a.user, 'product-delete', body.id);
       await writeDB(env, db);
       return json({ ok: true });
     }
@@ -682,12 +706,14 @@ async function handleApi(request, env, url) {
       if (!clean.name) throw new Error('商家名称必填');
       const idx = db.merchants.findIndex((x) => x.id === clean.id);
       if (idx >= 0) db.merchants[idx] = clean; else db.merchants.push(clean);
+      addLog(db, a.user, 'merchant-save', clean.name);
       await writeDB(env, db);
       return json({ merchant: clean });
     }
     if (body.action === 'merchant-delete') {
       db.merchants = db.merchants.filter((x) => x.id !== body.id);
       db.products = db.products.map((x) => (x.merchantId === body.id ? { ...x, merchantId: '' } : x));
+      addLog(db, a.user, 'merchant-delete', body.id);
       await writeDB(env, db);
       return json({ ok: true });
     }
@@ -698,10 +724,47 @@ async function handleApi(request, env, url) {
       if (u.role === 'leader' && a.user.role !== 'director') throw new Error('只有董事可以审核团长');
       if (u.role === 'rider' && !['leader', 'director'].includes(a.user.role)) throw new Error('无权限');
       u.status = body.action === 'approve-user' ? 'active' : 'rejected';
+      addLog(db, a.user, body.action, u.username);
+      await writeDB(env, db);
+      return json({ ok: true });
+    }
+    if (body.action === 'merchant-publish') {
+      const m = db.merchants.find((x) => x.id === body.id);
+      if (!m) throw new Error('商家不存在');
+      m.active = !!body.active;
+      db.products = db.products.map((pr) => (pr.merchantId === m.id ? { ...pr, active: !!body.active } : pr));
+      addLog(db, a.user, body.active ? 'merchant-publish' : 'merchant-unpublish', m.name);
+      await writeDB(env, db);
+      return json({ ok: true });
+    }
+    if (body.action === 'reset-password') {
+      if (a.user.role !== 'director') throw new Error('只有董事可以重置密码');
+      const u = db.users.find((x) => x.id === body.userId);
+      if (!u) throw new Error('用户不存在');
+      try { checkPasswordStrength(body.newPassword); } catch (e) { throw new Error(e.message); }
+      u.salt = randomSalt();
+      u.passwordHash = await hashPassword(String(body.newPassword), u.salt);
+      addLog(db, a.user, 'reset-password', u.username);
+      await writeDB(env, db);
+      return json({ ok: true });
+    }
+    if (body.action === 'restore') {
+      if (a.user.role !== 'director') throw new Error('只有董事可以恢复数据');
+      const data = body.data;
+      if (!data || typeof data !== 'object' || !Array.isArray(data.products) || !Array.isArray(data.orders) || !data.settings) throw new Error('备份文件格式不正确');
+      const keepUsers = db.users; const keepFails = db.loginFails;
+      db.products = data.products; db.orders = data.orders; db.settings = { ...seedBase().settings, ...data.settings };
+      db.merchants = Array.isArray(data.merchants) ? data.merchants : db.merchants;
+      db.users = keepUsers; db.loginFails = keepFails;
+      addLog(db, a.user, 'restore', `products ${data.products.length}, orders ${data.orders.length}`);
       await writeDB(env, db);
       return json({ ok: true });
     }
     return fail('未知操作');
+  }
+  if (p === '/api/admin/backup' && method === 'GET') {
+    const db = a.db;
+    return json({ backup: { settings: db.settings, products: db.products, merchants: db.merchants, orders: db.orders, exportedAt: new Date().toISOString() } });
   }
   return fail('接口不存在', 404);
 }
