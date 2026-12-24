@@ -26,6 +26,37 @@ interface AdminData {
 }
 type Tab = 'summary' | 'orders' | 'products' | 'merchants' | 'settings' | 'audit' | 'invite';
 
+function parsePickupTimes(text: string) {
+  const list: { label: string; time: string }[] = [];
+  for (const line of text.split('\n')) {
+    const t = line.trim();
+    if (!t) continue;
+    const m = t.match(/^(.+?)\s*(\d{1,2}:\d{2})$/);
+    if (!m) return null;
+    const [h, mi] = m[2].split(':');
+    list.push({ label: m[1].trim(), time: `${h.padStart(2, '0')}:${mi}` });
+  }
+  return list;
+}
+
+function parseOptions(text: string) {
+  const t = text.trim();
+  if (!t) return [];
+  const idx = t.indexOf(':');
+  if (idx < 0) return [];
+  const name = t.slice(0, idx).trim();
+  const choices = t.slice(idx + 1).split(',').map((x) => {
+    const [label, price] = x.split('=');
+    return { label: (label || '').trim(), price: Math.max(0, Number(price) || 0) };
+  }).filter((c) => c.label);
+  return name && choices.length ? [{ name, choices }] : [];
+}
+
+function optionsToText(p: Product) {
+  const o = p.options?.[0];
+  return o ? `${o.name}:` + o.choices.map((c) => `${c.label}=${c.price}`).join(',') : '';
+}
+
 export default function AdminPage() {
   const [authed, setAuthed] = useState<boolean | null>(null);
   const [username, setUsername] = useState('');
@@ -40,6 +71,8 @@ export default function AdminPage() {
   const [settingsDraft, setSettingsDraft] = useState<Settings | null>(null);
   const [inviteUrl, setInviteUrl] = useState('');
   const [uploading, setUploading] = useState(false);
+  const [msg, setMsg] = useState('');
+  const [pickupText, setPickupText] = useState('');
 
   async function load() {
     const res = await fetch('/api/admin/data', { cache: 'no-store' });
@@ -50,6 +83,7 @@ export default function AdminPage() {
     setProductsDraft(d.products);
     setMerchantsDraft(d.merchants ?? []);
     setSettingsDraft(d.settings);
+    setPickupText((d.settings.pickupTimes ?? []).map((t: { label: string; time: string }) => `${t.label} ${t.time}`).join('\n'));
     setAuthed(true);
   }
   useEffect(() => { load(); }, []);
@@ -78,7 +112,9 @@ export default function AdminPage() {
       });
       const d = await res.json();
       if (!res.ok) throw new Error(d.error || '操作失败');
+      setMsg('已保存');
       await load();
+      setTimeout(() => setMsg(''), 2000);
     } catch (e) { setError(e instanceof Error ? e.message : '操作失败'); }
     finally { setBusy(false); }
   }
@@ -145,6 +181,7 @@ export default function AdminPage() {
         <div className="top-links"><Link href="/">菜单</Link><button onClick={logout}>退出</button></div>
       </div>
       {error && <div className="error">{error}</div>}
+      {msg && <div className="notice">{msg}</div>}
 
       <div className="stats">
         <div className="stat"><b>{data.stats.total}</b><span>有效订单</span></div>
@@ -247,6 +284,12 @@ export default function AdminPage() {
                   ))}
                 </div>
               </div>
+              <div className="field"><label>规格选项（格式：份量:中份=15,大份=20）</label>
+                <input value={optionsToText(p)} onChange={(e) => updateDraft(p.id, { options: parseOptions(e.target.value) })} />
+              </div>
+              <div className="field"><label>口味（逗号分隔）</label>
+                <input value={(p.flavors ?? []).join(',')} onChange={(e) => updateDraft(p.id, { flavors: e.target.value.split(/[,，]/).map((x) => x.trim()).filter(Boolean) })} />
+              </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <label className="check"><input type="checkbox" checked={p.active} onChange={(e) => updateDraft(p.id, { active: e.target.checked })} />上架</label>
                 <div style={{ display: 'flex', gap: 6 }}>
@@ -290,16 +333,7 @@ export default function AdminPage() {
           <div className="field"><label>取货点（用逗号分隔）</label><input value={s.pickupPoints.join('，')} onChange={(e) => setSettingsDraft({ ...s, pickupPoints: e.target.value.split(/[,，]/).map((x) => x.trim()).filter(Boolean) })} /></div>
           <div className="field">
             <label>取餐时段（每行一个：名称 时间，如 午餐 12:10）</label>
-            <textarea
-              value={(s.pickupTimes ?? []).map((t) => `${t.label} ${t.time}`).join('\n')}
-              onChange={(e) => {
-                const list = e.target.value.split('\n').map((line) => {
-                  const m = line.trim().match(/^(.+?)\s+(\d{1,2}:\d{2})$/);
-                  return m ? { label: m[1].trim(), time: m[2].padStart(5, '0') } : null;
-                }).filter(Boolean) as { label: string; time: string }[];
-                setSettingsDraft({ ...s, pickupTimes: list });
-              }}
-            />
+            <textarea value={pickupText} onChange={(e) => setPickupText(e.target.value)} />
           </div>
           <div className="field">
             <label>总分类（用逗号分隔）</label>
@@ -314,7 +348,20 @@ export default function AdminPage() {
             {s.qrFileId && <img src={`/api/file?id=${s.qrFileId}`} alt="收款码预览" style={{ width: 120, borderRadius: 10, marginTop: 8 }} />}
           </div>
           <label className="check" style={{ marginBottom: 12 }}><input type="checkbox" checked={s.paused} onChange={(e) => setSettingsDraft({ ...s, paused: e.target.checked })} />暂停接单</label>
-          <button className="btn block" disabled={busy || uploading} onClick={() => action({ action: 'settings', settings: s })}>保存设置</button>
+          <button
+            className="btn block"
+            disabled={busy || uploading}
+            onClick={() => {
+              const list = parsePickupTimes(pickupText);
+              if (!list || list.length === 0) {
+                setError('取餐时段格式不对：每行写「名称 时间」，例如：早上 07:00');
+                return;
+              }
+              action({ action: 'settings', settings: { ...s, pickupTimes: list } });
+            }}
+          >
+            保存设置
+          </button>
         </div>
       )}
 

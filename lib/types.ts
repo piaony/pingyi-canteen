@@ -16,6 +16,8 @@ export interface Product {
   topCategory?: string;
   merchantId?: string;
   slots?: string[];
+  options?: { name: string; choices: { label: string; price: number }[] }[];
+  flavors?: string[];
   price: number;
   spec?: string;
   stock: number;
@@ -30,6 +32,8 @@ export interface OrderItem {
   price: number;
   qty: number;
   note?: string;
+  option?: string;
+  flavor?: string;
 }
 
 export interface Order {

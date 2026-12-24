@@ -3,18 +3,25 @@
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import type { Merchant, Product, Settings } from '@/lib/types';
-import { cartCount, cartTotal, loadCart, saveCart, type Cart } from '@/lib/cart';
-import { isCutoffPassed } from '@/lib/time';
+import { cartCount, entryKey, entryPrice, loadCart, saveCart, type Cart } from '@/lib/cart';
+
+interface ModalState {
+  product: Product;
+  option: string;
+  flavor: string;
+  qty: number;
+}
 
 export default function HomePage() {
   const [products, setProducts] = useState<Product[]>([]);
   const [settings, setSettings] = useState<Settings | null>(null);
-  const [cart, setCart] = useState<Cart>({});
   const [merchants, setMerchants] = useState<Merchant[]>([]);
+  const [cart, setCart] = useState<Cart>({});
   const [slot, setSlot] = useState('');
   const [merchantId, setMerchantId] = useState('all');
   const [cat, setCat] = useState('全部');
   const [loading, setLoading] = useState(true);
+  const [modal, setModal] = useState<ModalState | null>(null);
 
   useEffect(() => {
     setCart(loadCart());
@@ -27,7 +34,7 @@ export default function HomePage() {
         setProducts(p.products ?? []);
         setSettings(s.settings ?? null);
         setMerchants(m.merchants ?? []);
-        setSlot((s.settings?.pickupTimes?.[0]?.label) ?? '');
+        setSlot(s.settings?.pickupTimes?.[0]?.label ?? '');
       })
       .finally(() => setLoading(false));
   }, []);
@@ -57,19 +64,43 @@ export default function HomePage() {
     saveCart(next);
   }
 
-  function change(id: string, delta: number) {
-    const product = products.find((p) => p.id === id);
-    if (!product) return;
-    const current = cart[id] ?? 0;
-    const nextQty = Math.max(0, Math.min(product.stock, current + delta));
+  function addEntry(product: Product, option: string, flavor: string, qty: number) {
+    const key = entryKey(product.id, option, flavor);
+    const prev = cart[key]?.qty ?? 0;
+    const nextQty = Math.min(product.stock, prev + qty);
+    if (nextQty <= 0) return;
+    updateCart({ ...cart, [key]: { productId: product.id, option, flavor, qty: nextQty } });
+  }
+
+  function changeQty(product: Product, option: string, flavor: string, delta: number) {
+    const key = entryKey(product.id, option, flavor);
+    const nextQty = Math.max(0, Math.min(product.stock, (cart[key]?.qty ?? 0) + delta));
     const next = { ...cart };
-    if (nextQty === 0) delete next[id];
-    else next[id] = nextQty;
+    if (nextQty === 0) delete next[key];
+    else next[key] = { productId: product.id, option, flavor, qty: nextQty };
     updateCart(next);
   }
 
+  function openModal(p: Product) {
+    setModal({
+      product: p,
+      option: p.options?.[0]?.choices?.[0]?.label ?? '',
+      flavor: p.flavors?.[0] ?? '',
+      qty: 1,
+    });
+  }
+
+  function confirmModal() {
+    if (!modal) return;
+    addEntry(modal.product, modal.option, modal.flavor, modal.qty);
+    setModal(null);
+  }
+
   const count = cartCount(cart);
-  const total = cartTotal(cart, (id) => products.find((p) => p.id === id)?.price ?? 0);
+  const total = Object.values(cart).reduce(
+    (s, e) => s + entryPrice(products.find((p) => p.id === e.productId), e.option) * e.qty,
+    0,
+  );
 
   return (
     <div className="wrap">
@@ -88,9 +119,7 @@ export default function HomePage() {
 
       {settings && (
         <div className={`notice ${closed ? 'closed' : ''}`}>
-          {closed
-            ? '团长暂时关闭了下单，请稍后再来。'
-            : settings.announcement || '随时可下单，选择取餐时间即可。'}
+          {closed ? '团长暂时关闭了下单，请稍后再来。' : settings.announcement || '随时可下单，选择取餐时间即可。'}
         </div>
       )}
 
@@ -143,34 +172,31 @@ export default function HomePage() {
       ) : (
         <div className="grid">
           {visible.map((p) => {
-            const qty = cart[p.id] ?? 0;
+            const hasOptions = !!p.options?.length || !!p.flavors?.length;
+            const simpleKey = entryKey(p.id, '', '');
+            const qty = cart[simpleKey]?.qty ?? 0;
             const soldOut = p.stock <= 0;
+            const minPrice = p.options?.length ? Math.min(...p.options[0].choices.map((c) => c.price)) : p.price;
             return (
               <div className={`card product ${soldOut ? 'out' : ''}`} key={p.id}>
                 <div className="emoji">{p.emoji || '🍽️'}</div>
                 <h3>{p.name}</h3>
-                <div className="spec">{p.spec || ''}</div>
+                <div className="spec">{p.spec || (p.flavors?.length ? `可选口味 ${p.flavors.length} 种` : '')}</div>
                 <div className="stock">{soldOut ? '已售罄' : `剩 ${p.stock} 份`}</div>
                 <div className="bottom">
                   <span className="price">
-                    ¥{p.price}
-                    <small> /份</small>
+                    ¥{minPrice}
+                    <small> {hasOptions ? '起' : '/份'}</small>
                   </span>
-                  <div className="stepper">
-                    {qty > 0 && (
-                      <button onClick={() => change(p.id, -1)} disabled={closed}>
-                        −
-                      </button>
-                    )}
-                    {qty > 0 && <span className="qty">{qty}</span>}
-                    <button
-                      className="plus"
-                      onClick={() => change(p.id, 1)}
-                      disabled={closed || soldOut || qty >= p.stock}
-                    >
-                      +
-                    </button>
-                  </div>
+                  {hasOptions ? (
+                    <button className="btn small" disabled={closed || soldOut} onClick={() => openModal(p)}>选规格</button>
+                  ) : (
+                    <div className="stepper">
+                      {qty > 0 && <button onClick={() => changeQty(p, '', '', -1)} disabled={closed}>−</button>}
+                      {qty > 0 && <span className="qty">{qty}</span>}
+                      <button className="plus" onClick={() => changeQty(p, '', '', 1)} disabled={closed || soldOut || qty >= p.stock}>+</button>
+                    </div>
+                  )}
                 </div>
               </div>
             );
@@ -190,9 +216,65 @@ export default function HomePage() {
               已选 {count} 件
               <b>¥{total}</b>
             </div>
-            <Link className="btn" href="/checkout">
-              去结算
-            </Link>
+            <Link className="btn" href="/checkout">去结算</Link>
+          </div>
+        </div>
+      )}
+
+      {modal && (
+        <div className="modal-mask" onClick={() => setModal(null)}>
+          <div className="modal" onClick={(e) => e.stopPropagation()}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <b>选择商品规格</b>
+              <button className="btn small gray" onClick={() => setModal(null)}>×</button>
+            </div>
+            <div className="line-item" style={{ borderBottom: 'none' }}>
+              <div className="emoji">{modal.product.emoji || '🍽️'}</div>
+              <div className="name">
+                {modal.product.name}
+                <small>¥{modal.option ? entryPrice(modal.product, modal.option) : modal.product.price}</small>
+              </div>
+            </div>
+            {modal.product.options?.[0] && (
+              <>
+                <div className="muted" style={{ margin: '10px 0 6px' }}>{modal.product.options[0].name}</div>
+                <div className="chips">
+                  {modal.product.options[0].choices.map((c) => (
+                    <button
+                      key={c.label}
+                      className={`chip ${modal.option === c.label ? 'active' : ''}`}
+                      onClick={() => setModal({ ...modal, option: c.label })}
+                    >
+                      {c.label} ¥{c.price}
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+            {modal.product.flavors?.length ? (
+              <>
+                <div className="muted" style={{ margin: '10px 0 6px' }}>口味</div>
+                <div className="chips">
+                  {modal.product.flavors.map((f) => (
+                    <button
+                      key={f}
+                      className={`chip ${modal.flavor === f ? 'active' : ''}`}
+                      onClick={() => setModal({ ...modal, flavor: f })}
+                    >
+                      {f}
+                    </button>
+                  ))}
+                </div>
+              </>
+            ) : null}
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 14 }}>
+              <div className="stepper">
+                <button onClick={() => setModal({ ...modal, qty: Math.max(1, modal.qty - 1) })}>−</button>
+                <span className="qty">{modal.qty}</span>
+                <button className="plus" onClick={() => setModal({ ...modal, qty: Math.min(modal.product.stock, modal.qty + 1) })}>+</button>
+              </div>
+              <button className="btn" onClick={confirmModal}>确定</button>
+            </div>
           </div>
         </div>
       )}

@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import type { Order, Product, Settings } from '@/lib/types';
-import { loadCart, saveCart, type Cart } from '@/lib/cart';
+import { entryPrice, loadCart, saveCart, type Cart } from '@/lib/cart';
 import { uploadImage } from '@/lib/upload';
 
 function todayStr() {
@@ -54,18 +54,22 @@ export default function CheckoutPage() {
   const lines = useMemo(
     () =>
       Object.entries(cart)
-        .map(([id, qty]) => ({ product: products.find((p) => p.id === id), qty }))
-        .filter((x): x is { product: Product; qty: number } => !!x.product),
+        .map(([key, e]) => {
+          const product = products.find((p) => p.id === e.productId);
+          if (!product) return null;
+          return { key, product, option: e.option, flavor: e.flavor, qty: e.qty, price: entryPrice(product, e.option) };
+        })
+        .filter((x): x is { key: string; product: Product; option: string; flavor: string; qty: number; price: number } => !!x),
     [cart, products],
   );
-  const goodsTotal = Math.round(lines.reduce((s, l) => s + l.product.price * l.qty, 0) * 100) / 100;
+  const goodsTotal = Math.round(lines.reduce((s, l) => s + l.price * l.qty, 0) * 100) / 100;
   const deliveryFee = deliveryMethod === 'delivery' ? Number(settings?.deliveryFee ?? 0) : 0;
   const total = Math.round((goodsTotal + deliveryFee) * 100) / 100;
 
-  function setQty(id: string, qty: number) {
+  function setQty(key: string, qty: number) {
     const next = { ...cart };
-    if (qty <= 0) delete next[id];
-    else next[id] = qty;
+    if (qty <= 0) delete next[key];
+    else if (next[key]) next[key] = { ...next[key], qty };
     setCart(next);
     saveCart(next);
   }
@@ -119,7 +123,7 @@ export default function CheckoutPage() {
           cashChange: paymentMethod === 'cash' ? Number(cashChange) : undefined,
           proofId, deliveryMethod, deliveryAddress,
           preorder, pickupDate: preorder ? pickupDate : '', pickupTime,
-          items: lines.map((l) => ({ productId: l.product.id, qty: l.qty, note: notes[l.product.id] || '' })),
+          items: lines.map((l) => ({ productId: l.product.id, qty: l.qty, note: notes[l.key] || '', option: l.option, flavor: l.flavor })),
         }),
       });
       const data = await res.json();
@@ -206,18 +210,19 @@ export default function CheckoutPage() {
       <p className="page-sub">随时可下单，选择取餐时间即可</p>
 
       <div className="card" style={{ marginBottom: 12 }}>
-        {lines.map(({ product, qty }) => (
-          <div className="line-item" key={product.id}>
+        {lines.map(({ key, product, option, flavor, qty, price }) => (
+          <div className="line-item" key={key}>
             <div className="emoji">{product.emoji || '🍽️'}</div>
             <div className="name">
               {product.name}
-              <small>¥{product.price} × {qty}</small>
-              <input className="note-input" placeholder="备注：少辣 / 去冰 / 加珍珠…" value={notes[product.id] || ''} onChange={(e) => setNotes({ ...notes, [product.id]: e.target.value })} />
+              {(option || flavor) && <span className="muted">（{option}{option && flavor ? '/' : ''}{flavor}）</span>}
+              <small>¥{price} × {qty}</small>
+              <input className="note-input" placeholder="备注：少辣 / 去冰 / 加珍珠…" value={notes[key] || ''} onChange={(e) => setNotes({ ...notes, [key]: e.target.value })} />
             </div>
             <div className="stepper">
-              <button onClick={() => setQty(product.id, qty - 1)}>−</button>
+              <button onClick={() => setQty(key, qty - 1)}>−</button>
               <span className="qty">{qty}</span>
-              <button className="plus" onClick={() => setQty(product.id, qty + 1)} disabled={qty >= product.stock}>+</button>
+              <button className="plus" onClick={() => setQty(key, qty + 1)} disabled={qty >= product.stock}>+</button>
             </div>
           </div>
         ))}
