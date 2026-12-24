@@ -1,0 +1,8 @@
+name = "pingyi-canteen"
+compatibility_date = "2026-12-01"
+pages_build_output_dir = "out"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "pingyi-canteen"
+database_id = "8b31f964-ccba-4304-abff-cb727aae554b"

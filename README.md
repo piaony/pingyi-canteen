@@ -73,3 +73,19 @@ data/db.json         本地数据（自动生成）
 - 库存与订单在本地模式下串行写入，避免并发超卖；云端模式由 `create_order` 事务函数保证。
 - 微信支付个人无资质，本方案采用「收款码 + 团长后台手动标记已付款」。
 - 建议把截单/取货时间安排在午休、放学时段，避免影响上课。
+
+## 七、Cloudflare Pages + D1 部署（线上使用）
+
+线上地址：**https://pingyi-canteen.pages.dev**
+
+- 前端静态导出（`NEXT_OUTPUT=export`），接口由 `cf/worker.js` 处理，数据存 Cloudflare D1（`wrangler.toml` 已绑定）。
+- 构建并部署：
+
+```bash
+./scripts/build-cf.sh
+CLOUDFLARE_API_TOKEN=xxx wrangler pages deploy out --project-name=pingyi-canteen --branch=main
+```
+
+- 后台口令与签名盐通过 Pages 密钥设置：`wrangler pages secret put ADMIN_PASSWORD`、`ADMIN_SECRET`（改完需重新部署生效）。
+- 当前线上后台口令：`pingyi2026`（建议尽快更换）。
+- D1 首次读取会自动写入示例菜单；后台设置里可改截单时间、取货时间、取货点、公告和收款码。
