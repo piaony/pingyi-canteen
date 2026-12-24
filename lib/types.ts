@@ -32,6 +32,19 @@ export interface Order {
   status: OrderStatus;
   createdAt: string;
   items: OrderItem[];
+  paymentMethod?: 'scan' | 'cash';
+  cashGiven?: number | null;
+  cashChange?: number | null;
+  proofFileId?: string;
+  cashProofFileId?: string;
+  deliveryMethod?: 'pickup' | 'delivery';
+  deliveryFee?: number;
+  deliveryAddress?: string;
+  preorder?: boolean;
+  pickupDate?: string;
+  pickupTime?: string;
+  riderId?: string;
+  completedAt?: string;
 }
 
 export interface Settings {
@@ -41,6 +54,9 @@ export interface Settings {
   announcement: string;
   paused: boolean;
   qrUrl: string;
+  qrFileId?: string;
+  deliveryFee?: number;
+  riderQuestions?: string[];
 }
 
 export interface DB {

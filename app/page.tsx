@@ -65,7 +65,6 @@ export default function HomePage() {
         </div>
         <div className="top-links">
           <Link href="/orders">我的订单</Link>
-          <Link href="/admin">团长</Link>
         </div>
       </div>
 
@@ -139,7 +138,7 @@ export default function HomePage() {
 
       <div className="footer-links">
         <Link href="/orders">查订单</Link>
-        <Link href="/admin">团长后台</Link>
+        <Link href="/rider/">注册送货员</Link>
       </div>
 
       {count > 0 && (
