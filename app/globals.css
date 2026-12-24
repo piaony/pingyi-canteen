@@ -173,3 +173,18 @@ button { font-family: inherit; }
   padding: 8px 12px; border-radius: 10px; font-size: 13px; cursor: pointer;
 }
 .chip.active { border-color: var(--brand); background: var(--brand-soft); color: var(--brand-dark); font-weight: 600; }
+.bottomnav {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 30;
+  display: flex; background: #fff; border-top: 1px solid var(--line);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.bottomnav a {
+  flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px;
+  padding: 8px 0 6px; font-size: 11px; color: var(--muted);
+}
+.bottomnav a span { font-size: 18px; line-height: 1; }
+.bottomnav a em { font-style: normal; }
+.bottomnav a.active { color: var(--brand-dark); font-weight: 600; }
+.cartbar { bottom: 58px; }
+body { padding-bottom: 130px; }
+.chips.grid2 { display: grid; grid-template-columns: 1fr 1fr; }

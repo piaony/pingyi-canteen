@@ -430,6 +430,16 @@ async function handleApi(request, env, url) {
   const method = request.method;
 
   // ---- public ----
+  if (p === '/api/hot' && method === 'GET') {
+    const db = await readDB(env);
+    const sales = {};
+    for (const o of db.orders) {
+      if (o.status === 'cancelled') continue;
+      for (const it of o.items) sales[it.productId] = (sales[it.productId] || 0) + it.qty;
+    }
+    const top = Object.entries(sales).map(([productId, qty]) => ({ productId, qty: Number(qty) })).sort((a, b) => b.qty - a.qty).slice(0, 20);
+    return json({ sales, top });
+  }
   if (p === '/api/merchants' && method === 'GET') {
     const db = await readDB(env);
     return json({ merchants: (db.merchants || []).filter((m) => m.active).sort((a, b) => (a.sort || 0) - (b.sort || 0)) });

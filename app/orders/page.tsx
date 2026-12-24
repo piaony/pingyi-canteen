@@ -5,6 +5,7 @@ import Link from 'next/link';
 import type { Order } from '@/lib/types';
 import { STATUS_LABEL } from '@/lib/types';
 import { entryKey, loadCart, saveCart } from '@/lib/cart';
+import BottomNav from '@/components/BottomNav';
 
 export default function OrdersPage() {
   const [q, setQ] = useState('');
@@ -161,9 +162,7 @@ export default function OrdersPage() {
         </div>
       ))}
 
-      <div className="footer-links">
-        <Link href="/">返回菜单</Link>
-      </div>
+      <BottomNav />
     </div>
   );
 }

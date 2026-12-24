@@ -130,6 +130,12 @@ export default function CheckoutPage() {
       if (!res.ok) throw new Error(data.error || '下单失败');
       setDone(data.order as Order);
       window.localStorage.setItem('py_last_code', data.order.code);
+      try {
+        const prev = JSON.parse(window.localStorage.getItem('py_my_items') || '[]');
+        const mine = lines.map((l) => ({ productId: l.product.id, option: l.option, flavor: l.flavor }));
+        const merged = [...mine, ...prev.filter((p: { productId: string; option: string; flavor: string }) => !mine.some((m) => m.productId === p.productId && m.option === p.option && m.flavor === p.flavor))].slice(0, 10);
+        window.localStorage.setItem('py_my_items', JSON.stringify(merged));
+      } catch {}
       setCart({});
       saveCart({});
     } catch (e) {
