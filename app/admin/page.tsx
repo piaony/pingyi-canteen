@@ -184,7 +184,7 @@ export default function AdminPage() {
                 {o.phone ? ` · ${o.phone}` : ''} · {new Date(o.createdAt).toLocaleString('zh-CN', { hour12: false })}
                 <br />
                 {o.paymentMethod === 'cash' ? `现金：给 ¥${o.cashGiven}，应找 ¥${o.cashChange}` : '扫码支付'}
-                {o.preorder ? ` · 预订 ${o.pickupDate} ${o.pickupTime}` : ''}
+                {` · ${o.preorder ? `预订 ${o.pickupDate} ` : ''}${o.pickupLabel || ''} ${o.pickupTime}`}
                 {o.note ? ` · 备注：${o.note}` : ''}
               </div>
               <div className="order-items">{o.items.map((it, i) => <div key={i}><span>{it.name} × {it.qty}{it.note ? `（${it.note}）` : ''}</span><span>¥{it.price * it.qty}</span></div>)}</div>
@@ -217,6 +217,14 @@ export default function AdminPage() {
               <div className="row"><input value={p.name} placeholder="名称" onChange={(e) => updateDraft(p.id, { name: e.target.value })} /><input value={p.category} placeholder="分类" onChange={(e) => updateDraft(p.id, { category: e.target.value })} /></div>
               <div className="row"><input type="number" step="0.5" value={p.price} placeholder="价格" onChange={(e) => updateDraft(p.id, { price: Number(e.target.value) })} /><input type="number" value={p.stock} placeholder="库存" onChange={(e) => updateDraft(p.id, { stock: Number(e.target.value) })} /></div>
               <div className="row"><input value={p.spec ?? ''} placeholder="规格" onChange={(e) => updateDraft(p.id, { spec: e.target.value })} /><input value={p.emoji ?? ''} placeholder="图标" onChange={(e) => updateDraft(p.id, { emoji: e.target.value })} /></div>
+              <div className="row">
+                <select value={p.topCategory || '商品'} onChange={(e) => updateDraft(p.id, { topCategory: e.target.value })}>
+                  {Array.from(new Set([...(s.categories ?? []), p.topCategory || '商品'])).map((c) => (
+                    <option key={c} value={c}>{c}</option>
+                  ))}
+                </select>
+                <div className="muted" style={{ alignSelf: 'center' }}>总分类</div>
+              </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <label className="check"><input type="checkbox" checked={p.active} onChange={(e) => updateDraft(p.id, { active: e.target.checked })} />上架</label>
                 <div style={{ display: 'flex', gap: 6 }}>
@@ -237,6 +245,23 @@ export default function AdminPage() {
             <div className="field"><label>取货时间（HH:MM）</label><input value={s.pickup} onChange={(e) => setSettingsDraft({ ...s, pickup: e.target.value })} /></div>
           </div>
           <div className="field"><label>取货点（用逗号分隔）</label><input value={s.pickupPoints.join('，')} onChange={(e) => setSettingsDraft({ ...s, pickupPoints: e.target.value.split(/[,，]/).map((x) => x.trim()).filter(Boolean) })} /></div>
+          <div className="field">
+            <label>取餐时段（每行一个：名称 时间，如 午餐 12:10）</label>
+            <textarea
+              value={(s.pickupTimes ?? []).map((t) => `${t.label} ${t.time}`).join('\n')}
+              onChange={(e) => {
+                const list = e.target.value.split('\n').map((line) => {
+                  const m = line.trim().match(/^(.+?)\s+(\d{1,2}:\d{2})$/);
+                  return m ? { label: m[1].trim(), time: m[2].padStart(5, '0') } : null;
+                }).filter(Boolean) as { label: string; time: string }[];
+                setSettingsDraft({ ...s, pickupTimes: list });
+              }}
+            />
+          </div>
+          <div className="field">
+            <label>总分类（用逗号分隔）</label>
+            <input value={(s.categories ?? []).join('，')} onChange={(e) => setSettingsDraft({ ...s, categories: e.target.value.split(/[,，]/).map((x) => x.trim()).filter(Boolean) })} />
+          </div>
           <div className="field"><label>首页公告（学生打开即显示）</label><textarea value={s.announcement} onChange={(e) => setSettingsDraft({ ...s, announcement: e.target.value })} /></div>
           <div className="field"><label>送货小费（元/单，固定）</label><input type="number" step="0.5" value={s.deliveryFee ?? 0} onChange={(e) => setSettingsDraft({ ...s, deliveryFee: Number(e.target.value) })} /></div>
           <div className="field"><label>送货员注册问题（每行一个问题）</label><textarea value={(s.riderQuestions ?? []).join('\n')} onChange={(e) => setSettingsDraft({ ...s, riderQuestions: e.target.value.split('\n').map((x) => x.trim()).filter(Boolean) })} /></div>

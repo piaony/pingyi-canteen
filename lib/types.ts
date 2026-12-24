@@ -4,6 +4,7 @@ export interface Product {
   id: string;
   name: string;
   category: string;
+  topCategory?: string;
   price: number;
   spec?: string;
   stock: number;
@@ -43,6 +44,7 @@ export interface Order {
   preorder?: boolean;
   pickupDate?: string;
   pickupTime?: string;
+  pickupLabel?: string;
   riderId?: string;
   completedAt?: string;
 }
@@ -57,6 +59,8 @@ export interface Settings {
   qrFileId?: string;
   deliveryFee?: number;
   riderQuestions?: string[];
+  pickupTimes?: { label: string; time: string }[];
+  categories?: string[];
 }
 
 export interface DB {

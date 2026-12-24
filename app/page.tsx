@@ -10,6 +10,7 @@ export default function HomePage() {
   const [products, setProducts] = useState<Product[]>([]);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [cart, setCart] = useState<Cart>({});
+  const [topCat, setTopCat] = useState('全部');
   const [cat, setCat] = useState('全部');
   const [loading, setLoading] = useState(true);
 
@@ -26,10 +27,19 @@ export default function HomePage() {
       .finally(() => setLoading(false));
   }, []);
 
-  const categories = useMemo(() => ['全部', ...Array.from(new Set(products.map((p) => p.category)))], [products]);
+  const topCategories = useMemo(() => {
+    const fromSettings = settings?.categories ?? [];
+    const fromProducts = products.map((p) => p.topCategory || '商品');
+    return ['全部', ...Array.from(new Set([...fromSettings, ...fromProducts]))];
+  }, [settings, products]);
+  const inTop = useMemo(
+    () => (topCat === '全部' ? products : products.filter((p) => (p.topCategory || '商品') === topCat)),
+    [products, topCat],
+  );
+  const categories = useMemo(() => ['全部', ...Array.from(new Set(inTop.map((p) => p.category)))], [inTop]);
   const visible = useMemo(
-    () => (cat === '全部' ? products : products.filter((p) => p.category === cat)),
-    [products, cat],
+    () => (cat === '全部' ? inTop : inTop.filter((p) => p.category === cat)),
+    [inTop, cat],
   );
 
   const closed = !!settings && (settings.paused || isCutoffPassed(settings.cutoff));
@@ -81,18 +91,33 @@ export default function HomePage() {
       {settings && (
         <div className="meta-row">
           <span className="meta-pill">⏰ 截单 {settings.cutoff}</span>
-          <span className="meta-pill">📍 取货 {settings.pickup}</span>
+          {(settings.pickupTimes ?? []).map((t) => (
+            <span className="meta-pill" key={t.label + t.time}>🕐 {t.label} {t.time}</span>
+          ))}
           <span className="meta-pill">🏫 {settings.pickupPoints.join(' / ')}</span>
         </div>
       )}
 
       <div className="tabs">
-        {categories.map((c) => (
-          <button key={c} className={`tab ${cat === c ? 'active' : ''}`} onClick={() => setCat(c)}>
+        {topCategories.map((c) => (
+          <button
+            key={c}
+            className={`tab ${topCat === c ? 'active' : ''}`}
+            onClick={() => { setTopCat(c); setCat('全部'); }}
+          >
             {c}
           </button>
         ))}
       </div>
+      {categories.length > 1 && (
+        <div className="tabs" style={{ paddingTop: 0 }}>
+          {categories.map((c) => (
+            <button key={c} className={`tab ${cat === c ? 'active' : ''}`} onClick={() => setCat(c)}>
+              {c}
+            </button>
+          ))}
+        </div>
+      )}
 
       {loading ? (
         <div className="empty">加载菜单中…</div>

@@ -46,7 +46,7 @@ export default function CheckoutPage() {
         setProducts(p.products ?? []);
         setSettings(s.settings ?? null);
         setPickupPoint(s.settings?.pickupPoints?.[0] ?? '');
-        setPickupTime(s.settings?.pickup ?? '');
+        setPickupTime(s.settings?.pickupTimes?.[0]?.time ?? s.settings?.pickup ?? '');
       })
       .finally(() => setLoaded(true));
   }, []);
@@ -106,7 +106,8 @@ export default function CheckoutPage() {
       if (Math.round((g - c) * 100) / 100 !== total) return setError(`给的钱和找零对不上，订单合计 ¥${total}`);
     }
     if (deliveryMethod === 'delivery' && !deliveryAddress.trim()) return setError('请填写送货地址（班级/座位/楼栋）');
-    if (preorder && (!pickupDate || !pickupTime)) return setError('请选择预订日期和时间');
+    if (!pickupTime) return setError('请选择取餐时间');
+    if (preorder && !pickupDate) return setError('请选择预订日期');
     setSubmitting(true);
     try {
       const res = await fetch('/api/orders', {
@@ -117,7 +118,7 @@ export default function CheckoutPage() {
           paymentMethod, cashGiven: paymentMethod === 'cash' ? Number(cashGiven) : undefined,
           cashChange: paymentMethod === 'cash' ? Number(cashChange) : undefined,
           proofId, deliveryMethod, deliveryAddress,
-          preorder, pickupDate: preorder ? pickupDate : '', pickupTime: preorder ? pickupTime : '',
+          preorder, pickupDate: preorder ? pickupDate : '', pickupTime,
           items: lines.map((l) => ({ productId: l.product.id, qty: l.qty, note: notes[l.product.id] || '' })),
         }),
       });
@@ -141,7 +142,7 @@ export default function CheckoutPage() {
       `姓名：${done.name}（${done.className}）`,
       `取货方式：${done.deliveryMethod === 'delivery' ? `送货上门 ${done.deliveryAddress}` : `自取 ${done.pickupPoint}`}`,
       `付款方式：${done.paymentMethod === 'cash' ? `现金 给¥${done.cashGiven} 找¥${done.cashChange}` : '扫码'}`,
-      ...(done.preorder ? [`预订时间：${done.pickupDate} ${done.pickupTime}`] : []),
+      `取餐时间：${done.preorder ? `${done.pickupDate} ` : ''}${done.pickupLabel || ''} ${done.pickupTime}`,
       ...done.items.map((it) => `${it.name} × ${it.qty}${it.note ? `（${it.note}）` : ''}`),
       `合计：¥${done.total}`,
     ].join('\n');
@@ -173,7 +174,7 @@ export default function CheckoutPage() {
             {done.deliveryMethod === 'delivery' ? `送货上门：${done.deliveryAddress}（小费 ¥${done.deliveryFee}）` : `取货点：${done.pickupPoint}`}
             <br />
             {done.paymentMethod === 'cash' ? `现金：给 ¥${done.cashGiven}，应找 ¥${done.cashChange}` : '扫码支付'}
-            {done.preorder ? ` · 预订 ${done.pickupDate} ${done.pickupTime}` : ''}
+            {` · ${done.preorder ? `预订 ${done.pickupDate} ` : ''}${done.pickupLabel || ''} ${done.pickupTime}`}
           </div>
           <div className="notice" style={{ marginTop: 14, textAlign: 'left' }}>
             付款凭证已上传。团长确认收款后会更新订单状态，取货/送货时请出示订单号。
@@ -289,20 +290,24 @@ export default function CheckoutPage() {
             <input value={deliveryAddress} onChange={(e) => setDeliveryAddress(e.target.value)} placeholder="如 高二3班 第4排" maxLength={60} />
           </div>
         )}
+        <div className="field">
+          <label>取餐时间 *</label>
+          <select value={pickupTime} onChange={(e) => setPickupTime(e.target.value)}>
+            {(settings?.pickupTimes ?? []).map((t) => (
+              <option key={t.label + t.time} value={t.time}>
+                {t.label} {t.time}
+              </option>
+            ))}
+          </select>
+        </div>
         <label className="check" style={{ marginBottom: 8 }}>
           <input type="checkbox" checked={preorder} onChange={(e) => setPreorder(e.target.checked)} />
-          预订（选择未来时间取货）
+          预订（选择未来日期取货，时间用上面的取餐时段）
         </label>
         {preorder && (
-          <div className="row2">
-            <div className="field">
-              <label>预订日期 *</label>
-              <input type="date" value={pickupDate} min={todayStr()} onChange={(e) => setPickupDate(e.target.value)} />
-            </div>
-            <div className="field">
-              <label>预订时间 *</label>
-              <input type="time" value={pickupTime} onChange={(e) => setPickupTime(e.target.value)} />
-            </div>
+          <div className="field">
+            <label>预订日期 *</label>
+            <input type="date" value={pickupDate} min={todayStr()} onChange={(e) => setPickupDate(e.target.value)} />
           </div>
         )}
       </div>
