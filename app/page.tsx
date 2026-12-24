@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import type { Product, Settings } from '@/lib/types';
+import type { Merchant, Product, Settings } from '@/lib/types';
 import { cartCount, cartTotal, loadCart, saveCart, type Cart } from '@/lib/cart';
 import { isCutoffPassed } from '@/lib/time';
 
@@ -10,7 +10,9 @@ export default function HomePage() {
   const [products, setProducts] = useState<Product[]>([]);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [cart, setCart] = useState<Cart>({});
-  const [topCat, setTopCat] = useState('全部');
+  const [merchants, setMerchants] = useState<Merchant[]>([]);
+  const [slot, setSlot] = useState('');
+  const [merchantId, setMerchantId] = useState('all');
   const [cat, setCat] = useState('全部');
   const [loading, setLoading] = useState(true);
 
@@ -19,30 +21,36 @@ export default function HomePage() {
     Promise.all([
       fetch('/api/products').then((r) => r.json()),
       fetch('/api/settings').then((r) => r.json()),
+      fetch('/api/merchants').then((r) => r.json()),
     ])
-      .then(([p, s]) => {
+      .then(([p, s, m]) => {
         setProducts(p.products ?? []);
         setSettings(s.settings ?? null);
+        setMerchants(m.merchants ?? []);
+        setSlot((s.settings?.pickupTimes?.[0]?.label) ?? '');
       })
       .finally(() => setLoading(false));
   }, []);
 
-  const topCategories = useMemo(() => {
-    const fromSettings = settings?.categories ?? [];
-    const fromProducts = products.map((p) => p.topCategory || '商品');
-    return ['全部', ...Array.from(new Set([...fromSettings, ...fromProducts]))];
-  }, [settings, products]);
-  const inTop = useMemo(
-    () => (topCat === '全部' ? products : products.filter((p) => (p.topCategory || '商品') === topCat)),
-    [products, topCat],
+  const slotLabels = useMemo(() => (settings?.pickupTimes ?? []).map((t) => t.label), [settings]);
+  const slotProducts = useMemo(
+    () => (slot ? products.filter((p) => (p.slots ?? []).includes(slot)) : products),
+    [products, slot],
   );
-  const categories = useMemo(() => ['全部', ...Array.from(new Set(inTop.map((p) => p.category)))], [inTop]);
+  const merchantProducts = useMemo(
+    () => (merchantId === 'all' ? slotProducts : slotProducts.filter((p) => p.merchantId === merchantId)),
+    [slotProducts, merchantId],
+  );
+  const categories = useMemo(
+    () => ['全部', ...Array.from(new Set(merchantProducts.map((p) => p.category)))],
+    [merchantProducts],
+  );
   const visible = useMemo(
-    () => (cat === '全部' ? inTop : inTop.filter((p) => p.category === cat)),
-    [inTop, cat],
+    () => (cat === '全部' ? merchantProducts : merchantProducts.filter((p) => p.category === cat)),
+    [merchantProducts, cat],
   );
 
-  const closed = !!settings && (settings.paused || isCutoffPassed(settings.cutoff));
+  const closed = !!settings && settings.paused;
 
   function updateCart(next: Cart) {
     setCart(next);
@@ -81,16 +89,13 @@ export default function HomePage() {
       {settings && (
         <div className={`notice ${closed ? 'closed' : ''}`}>
           {closed
-            ? settings.paused
-              ? '团长暂时关闭了下单，请稍后再来。'
-              : `今日已截单（${settings.cutoff}），明天请早～`
-            : settings.announcement || `今日 ${settings.cutoff} 截单，${settings.pickup} 取货。`}
+            ? '团长暂时关闭了下单，请稍后再来。'
+            : settings.announcement || '随时可下单，选择取餐时间即可。'}
         </div>
       )}
 
       {settings && (
         <div className="meta-row">
-          <span className="meta-pill">⏰ 截单 {settings.cutoff}</span>
           {(settings.pickupTimes ?? []).map((t) => (
             <span className="meta-pill" key={t.label + t.time}>🕐 {t.label} {t.time}</span>
           ))}
@@ -99,13 +104,25 @@ export default function HomePage() {
       )}
 
       <div className="tabs">
-        {topCategories.map((c) => (
+        {slotLabels.map((label) => (
           <button
-            key={c}
-            className={`tab ${topCat === c ? 'active' : ''}`}
-            onClick={() => { setTopCat(c); setCat('全部'); }}
+            key={label}
+            className={`tab ${slot === label ? 'active' : ''}`}
+            onClick={() => { setSlot(label); setMerchantId('all'); setCat('全部'); }}
           >
-            {c}
+            {label}
+          </button>
+        ))}
+      </div>
+      <div className="tabs" style={{ paddingTop: 0 }}>
+        <button className={`tab ${merchantId === 'all' ? 'active' : ''}`} onClick={() => { setMerchantId('all'); setCat('全部'); }}>全部商家</button>
+        {merchants.map((m) => (
+          <button
+            key={m.id}
+            className={`tab ${merchantId === m.id ? 'active' : ''}`}
+            onClick={() => { setMerchantId(m.id); setCat('全部'); }}
+          >
+            {m.emoji || '🏪'} {m.name}
           </button>
         ))}
       </div>

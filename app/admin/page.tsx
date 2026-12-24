@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import type { Order, OrderStatus, Product, Settings } from '@/lib/types';
+import type { Merchant, Order, OrderStatus, Product, Settings } from '@/lib/types';
 import { STATUS_LABEL } from '@/lib/types';
 import type { SummaryRow } from '@/lib/summary';
 import { uploadImage } from '@/lib/upload';
@@ -12,6 +12,7 @@ interface InviteInfo { token: string; used: boolean; createdAt: string; }
 interface AdminData {
   user: { id: string; role: string; username: string; name: string };
   products: Product[];
+  merchants: Merchant[];
   orders: Order[];
   settings: Settings;
   summary: SummaryRow[];
@@ -23,7 +24,7 @@ interface AdminData {
   invites: InviteInfo[];
   isDirector: boolean;
 }
-type Tab = 'summary' | 'orders' | 'products' | 'settings' | 'audit' | 'invite';
+type Tab = 'summary' | 'orders' | 'products' | 'merchants' | 'settings' | 'audit' | 'invite';
 
 export default function AdminPage() {
   const [authed, setAuthed] = useState<boolean | null>(null);
@@ -35,6 +36,7 @@ export default function AdminPage() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [productsDraft, setProductsDraft] = useState<Product[]>([]);
+  const [merchantsDraft, setMerchantsDraft] = useState<Merchant[]>([]);
   const [settingsDraft, setSettingsDraft] = useState<Settings | null>(null);
   const [inviteUrl, setInviteUrl] = useState('');
   const [uploading, setUploading] = useState(false);
@@ -46,6 +48,7 @@ export default function AdminPage() {
     if (!res.ok) { setError(d.error || '加载失败'); setAuthed(true); return; }
     setData(d);
     setProductsDraft(d.products);
+    setMerchantsDraft(d.merchants ?? []);
     setSettingsDraft(d.settings);
     setAuthed(true);
   }
@@ -138,7 +141,7 @@ export default function AdminPage() {
   return (
     <div className="wrap wide">
       <div className="topbar">
-        <div className="brand"><div className="logo">🧾</div><div><h1>{data.user.role === 'director' ? '董事后台' : '团长后台'}</h1><p>{data.user.name || data.user.username} · {data.now} · 截单 {data.settings.cutoff}</p></div></div>
+        <div className="brand"><div className="logo">🧾</div><div><h1>{data.user.role === 'director' ? '董事后台' : '团长后台'}</h1><p>{data.user.name || data.user.username} · {data.now}</p></div></div>
         <div className="top-links"><Link href="/">菜单</Link><button onClick={logout}>退出</button></div>
       </div>
       {error && <div className="error">{error}</div>}
@@ -154,6 +157,7 @@ export default function AdminPage() {
         <button className={tab === 'summary' ? 'active' : ''} onClick={() => setTab('summary')}>汇总</button>
         <button className={tab === 'orders' ? 'active' : ''} onClick={() => setTab('orders')}>订单</button>
         <button className={tab === 'products' ? 'active' : ''} onClick={() => setTab('products')}>商品</button>
+        <button className={tab === 'merchants' ? 'active' : ''} onClick={() => setTab('merchants')}>商家</button>
         <button className={tab === 'settings' ? 'active' : ''} onClick={() => setTab('settings')}>设置</button>
         <button className={tab === 'audit' ? 'active' : ''} onClick={() => setTab('audit')}>审核</button>
         <button className={tab === 'invite' ? 'active' : ''} onClick={() => setTab('invite')}>邀请</button>
@@ -218,12 +222,30 @@ export default function AdminPage() {
               <div className="row"><input type="number" step="0.5" value={p.price} placeholder="价格" onChange={(e) => updateDraft(p.id, { price: Number(e.target.value) })} /><input type="number" value={p.stock} placeholder="库存" onChange={(e) => updateDraft(p.id, { stock: Number(e.target.value) })} /></div>
               <div className="row"><input value={p.spec ?? ''} placeholder="规格" onChange={(e) => updateDraft(p.id, { spec: e.target.value })} /><input value={p.emoji ?? ''} placeholder="图标" onChange={(e) => updateDraft(p.id, { emoji: e.target.value })} /></div>
               <div className="row">
-                <select value={p.topCategory || '商品'} onChange={(e) => updateDraft(p.id, { topCategory: e.target.value })}>
-                  {Array.from(new Set([...(s.categories ?? []), p.topCategory || '商品'])).map((c) => (
-                    <option key={c} value={c}>{c}</option>
-                  ))}
+                <select value={p.merchantId || ''} onChange={(e) => updateDraft(p.id, { merchantId: e.target.value })}>
+                  <option value="">（未归属商家）</option>
+                  {merchantsDraft.map((m) => <option key={m.id} value={m.id}>{m.emoji || '🏪'} {m.name}</option>)}
                 </select>
-                <div className="muted" style={{ alignSelf: 'center' }}>总分类</div>
+                <div className="muted" style={{ alignSelf: 'center' }}>所属商家</div>
+              </div>
+              <div style={{ marginBottom: 8 }}>
+                <div className="muted" style={{ marginBottom: 4 }}>出现在哪些取餐时段：</div>
+                <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                  {(s.pickupTimes ?? []).map((t) => (
+                    <label className="check" key={t.label}>
+                      <input
+                        type="checkbox"
+                        checked={(p.slots ?? []).includes(t.label)}
+                        onChange={(e) => {
+                          const cur = new Set(p.slots ?? []);
+                          if (e.target.checked) cur.add(t.label); else cur.delete(t.label);
+                          updateDraft(p.id, { slots: Array.from(cur) });
+                        }}
+                      />
+                      {t.label}
+                    </label>
+                  ))}
+                </div>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <label className="check"><input type="checkbox" checked={p.active} onChange={(e) => updateDraft(p.id, { active: e.target.checked })} />上架</label>
@@ -238,12 +260,33 @@ export default function AdminPage() {
         </div>
       )}
 
+      {tab === 'merchants' && (
+        <div>
+          {merchantsDraft.map((m, idx) => (
+            <div className="product-edit" key={m.id}>
+              <div className="row">
+                <input value={m.name} placeholder="商家名称" onChange={(e) => setMerchantsDraft((l) => l.map((x) => x.id === m.id ? { ...x, name: e.target.value } : x))} />
+                <input value={m.emoji ?? ''} placeholder="图标" onChange={(e) => setMerchantsDraft((l) => l.map((x) => x.id === m.id ? { ...x, emoji: e.target.value } : x))} />
+              </div>
+              <div className="row">
+                <input value={m.desc ?? ''} placeholder="简介" onChange={(e) => setMerchantsDraft((l) => l.map((x) => x.id === m.id ? { ...x, desc: e.target.value } : x))} />
+                <input type="number" value={m.sort ?? idx + 1} placeholder="排序" onChange={(e) => setMerchantsDraft((l) => l.map((x) => x.id === m.id ? { ...x, sort: Number(e.target.value) } : x))} />
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <label className="check"><input type="checkbox" checked={m.active} onChange={(e) => setMerchantsDraft((l) => l.map((x) => x.id === m.id ? { ...x, active: e.target.checked } : x))} />营业中</label>
+                <div style={{ display: 'flex', gap: 6 }}>
+                  <button className="btn small" disabled={busy} onClick={() => action({ action: 'merchant-save', merchant: m })}>保存</button>
+                  <button className="btn small danger" disabled={busy} onClick={() => action({ action: 'merchant-delete', id: m.id })}>删除</button>
+                </div>
+              </div>
+            </div>
+          ))}
+          <button className="btn ghost block" onClick={() => setMerchantsDraft((l) => [...l, { id: `m-new-${Date.now().toString(36)}`, name: '', emoji: '🏪', desc: '', active: true, sort: l.length + 1 }])}>＋ 新增商家</button>
+        </div>
+      )}
+
       {tab === 'settings' && (
         <div className="card">
-          <div className="row2">
-            <div className="field"><label>截单时间（HH:MM）</label><input value={s.cutoff} onChange={(e) => setSettingsDraft({ ...s, cutoff: e.target.value })} /></div>
-            <div className="field"><label>取货时间（HH:MM）</label><input value={s.pickup} onChange={(e) => setSettingsDraft({ ...s, pickup: e.target.value })} /></div>
-          </div>
           <div className="field"><label>取货点（用逗号分隔）</label><input value={s.pickupPoints.join('，')} onChange={(e) => setSettingsDraft({ ...s, pickupPoints: e.target.value.split(/[,，]/).map((x) => x.trim()).filter(Boolean) })} /></div>
           <div className="field">
             <label>取餐时段（每行一个：名称 时间，如 午餐 12:10）</label>

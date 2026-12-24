@@ -1,10 +1,21 @@
 export type OrderStatus = 'pending_payment' | 'paid' | 'ready' | 'completed' | 'cancelled';
 
+export interface Merchant {
+  id: string;
+  name: string;
+  emoji?: string;
+  desc?: string;
+  active: boolean;
+  sort?: number;
+}
+
 export interface Product {
   id: string;
   name: string;
   category: string;
   topCategory?: string;
+  merchantId?: string;
+  slots?: string[];
   price: number;
   spec?: string;
   stock: number;

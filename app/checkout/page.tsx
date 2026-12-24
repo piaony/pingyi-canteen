@@ -203,7 +203,7 @@ export default function CheckoutPage() {
   return (
     <div className="wrap">
       <div className="page-title">确认订单</div>
-      <p className="page-sub">截单 {settings?.cutoff} · 取货 {settings?.pickup}</p>
+      <p className="page-sub">随时可下单，选择取餐时间即可</p>
 
       <div className="card" style={{ marginBottom: 12 }}>
         {lines.map(({ product, qty }) => (

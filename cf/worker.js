@@ -26,24 +26,32 @@ function seedBase() {
       ],
       categories: ['早餐', '午餐', '晚餐', '学习用具', '商品'],
     },
+    merchants: [
+      { id: 'm-tanghulu', name: '糖葫芦小摊', emoji: '🍡', desc: '现做糖葫芦', active: true, sort: 1 },
+      { id: 'm-mala', name: '张姐麻辣烫', emoji: '🍜', desc: '麻辣烫 / 麻辣拌', active: true, sort: 2 },
+      { id: 'm-tea', name: '奶茶铺', emoji: '🧋', desc: '现制奶茶', active: true, sort: 3 },
+      { id: 'm-breakfast', name: '早餐铺', emoji: '🥟', desc: '包子豆浆手抓饼', active: true, sort: 4 },
+      { id: 'm-snack', name: '小吃摊', emoji: '🍢', desc: '关东煮 / 烤肠', active: true, sort: 5 },
+      { id: 'm-study', name: '校园文具', emoji: '📒', desc: '学习用品', active: true, sort: 6 },
+    ],
     products: [
-      { id: 'p-breakfast-1', name: '豆浆', category: '饮品', topCategory: '早餐', price: 2, spec: '1 杯', stock: 60, active: true, sort: 1, emoji: '🥛' },
-      { id: 'p-breakfast-2', name: '包子', category: '主食', topCategory: '早餐', price: 3, spec: '1 个', stock: 80, active: true, sort: 2, emoji: '🥟' },
-      { id: 'p-breakfast-3', name: '手抓饼', category: '主食', topCategory: '早餐', price: 6, spec: '1 份', stock: 40, active: true, sort: 3, emoji: '🥞' },
-      { id: 'p-lunch-1', name: '经典麻辣烫', category: '麻辣烫', topCategory: '午餐', price: 12, spec: '小份', stock: 40, active: true, sort: 1, emoji: '🍜' },
-      { id: 'p-lunch-2', name: '番茄麻辣烫', category: '麻辣烫', topCategory: '午餐', price: 13, spec: '小份', stock: 30, active: true, sort: 2, emoji: '🍲' },
-      { id: 'p-lunch-3', name: '麻辣拌', category: '麻辣烫', topCategory: '午餐', price: 11, spec: '小份', stock: 30, active: true, sort: 3, emoji: '🥘' },
-      { id: 'p-dinner-1', name: '关东煮', category: '小吃', topCategory: '晚餐', price: 8, spec: '1 份', stock: 30, active: true, sort: 1, emoji: '🍢' },
-      { id: 'p-dinner-2', name: '烤肠', category: '小吃', topCategory: '晚餐', price: 3, spec: '1 根', stock: 80, active: true, sort: 2, emoji: '🌭' },
-      { id: 'p-study-1', name: '中性笔', category: '文具', topCategory: '学习用具', price: 2, spec: '1 支', stock: 100, active: true, sort: 1, emoji: '🖊️' },
-      { id: 'p-study-2', name: '笔记本', category: '文具', topCategory: '学习用具', price: 5, spec: '1 本', stock: 60, active: true, sort: 2, emoji: '📒' },
-      { id: 'p-study-3', name: '修正带', category: '文具', topCategory: '学习用具', price: 4, spec: '1 个', stock: 50, active: true, sort: 3, emoji: '🧽' },
-      { id: 'p-tanghulu-1', name: '原味糖葫芦', category: '糖葫芦', topCategory: '商品', price: 5, spec: '1 串', stock: 50, active: true, sort: 1, emoji: '🍡' },
-      { id: 'p-tanghulu-2', name: '草莓糖葫芦', category: '糖葫芦', topCategory: '商品', price: 8, spec: '1 串', stock: 30, active: true, sort: 2, emoji: '🍓' },
-      { id: 'p-tanghulu-3', name: '山楂夹心糖葫芦', category: '糖葫芦', topCategory: '商品', price: 6, spec: '1 串', stock: 30, active: true, sort: 3, emoji: '🍡' },
-      { id: 'p-tea-1', name: '珍珠奶茶', category: '奶茶', topCategory: '商品', price: 8, spec: '中杯', stock: 60, active: true, sort: 1, emoji: '🧋' },
-      { id: 'p-tea-2', name: '芋圆奶茶', category: '奶茶', topCategory: '商品', price: 10, spec: '中杯', stock: 40, active: true, sort: 2, emoji: '🧋' },
-      { id: 'p-tea-3', name: '手打柠檬茶', category: '奶茶', topCategory: '商品', price: 7, spec: '中杯', stock: 50, active: true, sort: 3, emoji: '🍋' },
+      { id: 'p-breakfast-1', name: '豆浆', category: '饮品', merchantId: 'm-breakfast', slots: ['早餐'], price: 2, spec: '1 杯', stock: 60, active: true, sort: 1, emoji: '🥛' },
+      { id: 'p-breakfast-2', name: '包子', category: '主食', merchantId: 'm-breakfast', slots: ['早餐'], price: 3, spec: '1 个', stock: 80, active: true, sort: 2, emoji: '🥟' },
+      { id: 'p-breakfast-3', name: '手抓饼', category: '主食', merchantId: 'm-breakfast', slots: ['早餐'], price: 6, spec: '1 份', stock: 40, active: true, sort: 3, emoji: '🥞' },
+      { id: 'p-lunch-1', name: '经典麻辣烫', category: '麻辣烫', merchantId: 'm-mala', slots: ['午餐', '晚餐'], price: 12, spec: '小份', stock: 40, active: true, sort: 1, emoji: '🍜' },
+      { id: 'p-lunch-2', name: '番茄麻辣烫', category: '麻辣烫', merchantId: 'm-mala', slots: ['午餐', '晚餐'], price: 13, spec: '小份', stock: 30, active: true, sort: 2, emoji: '🍲' },
+      { id: 'p-lunch-3', name: '麻辣拌', category: '麻辣烫', merchantId: 'm-mala', slots: ['午餐', '晚餐'], price: 11, spec: '小份', stock: 30, active: true, sort: 3, emoji: '🥘' },
+      { id: 'p-dinner-1', name: '关东煮', category: '小吃', merchantId: 'm-snack', slots: ['晚餐', '宵夜'], price: 8, spec: '1 份', stock: 30, active: true, sort: 1, emoji: '🍢' },
+      { id: 'p-dinner-2', name: '烤肠', category: '小吃', merchantId: 'm-snack', slots: ['晚餐', '宵夜'], price: 3, spec: '1 根', stock: 80, active: true, sort: 2, emoji: '🌭' },
+      { id: 'p-study-1', name: '中性笔', category: '文具', merchantId: 'm-study', slots: ['早餐', '午餐', '晚餐', '宵夜'], price: 2, spec: '1 支', stock: 100, active: true, sort: 1, emoji: '🖊️' },
+      { id: 'p-study-2', name: '笔记本', category: '文具', merchantId: 'm-study', slots: ['早餐', '午餐', '晚餐', '宵夜'], price: 5, spec: '1 本', stock: 60, active: true, sort: 2, emoji: '📒' },
+      { id: 'p-study-3', name: '修正带', category: '文具', merchantId: 'm-study', slots: ['早餐', '午餐', '晚餐', '宵夜'], price: 4, spec: '1 个', stock: 50, active: true, sort: 3, emoji: '🧽' },
+      { id: 'p-tanghulu-1', name: '原味糖葫芦', category: '糖葫芦', merchantId: 'm-tanghulu', slots: ['早餐', '午餐', '晚餐', '宵夜'], price: 5, spec: '1 串', stock: 50, active: true, sort: 1, emoji: '🍡' },
+      { id: 'p-tanghulu-2', name: '草莓糖葫芦', category: '糖葫芦', merchantId: 'm-tanghulu', slots: ['早餐', '午餐', '晚餐', '宵夜'], price: 8, spec: '1 串', stock: 30, active: true, sort: 2, emoji: '🍓' },
+      { id: 'p-tanghulu-3', name: '山楂夹心糖葫芦', category: '糖葫芦', merchantId: 'm-tanghulu', slots: ['早餐', '午餐', '晚餐', '宵夜'], price: 6, spec: '1 串', stock: 30, active: true, sort: 3, emoji: '🍡' },
+      { id: 'p-tea-1', name: '珍珠奶茶', category: '奶茶', merchantId: 'm-tea', slots: ['早餐', '午餐', '晚餐', '宵夜'], price: 8, spec: '中杯', stock: 60, active: true, sort: 1, emoji: '🧋' },
+      { id: 'p-tea-2', name: '芋圆奶茶', category: '奶茶', merchantId: 'm-tea', slots: ['早餐', '午餐', '晚餐', '宵夜'], price: 10, spec: '中杯', stock: 40, active: true, sort: 2, emoji: '🧋' },
+      { id: 'p-tea-3', name: '手打柠檬茶', category: '奶茶', merchantId: 'm-tea', slots: ['早餐', '午餐', '晚餐', '宵夜'], price: 7, spec: '中杯', stock: 50, active: true, sort: 3, emoji: '🍋' },
     ],
     orders: [], users: [], invites: [],
   };
@@ -87,7 +95,9 @@ async function readDB(env) {
   db.settings = { ...seedBase().settings, ...db.settings };
   if (!Array.isArray(db.settings.pickupTimes) || db.settings.pickupTimes.length === 0) db.settings.pickupTimes = seedBase().settings.pickupTimes;
   if (!Array.isArray(db.settings.categories) || db.settings.categories.length === 0) db.settings.categories = seedBase().settings.categories;
-  db.products = (db.products || []).map((pr) => ({ topCategory: '商品', ...pr }));
+  db.merchants = db.merchants || seedBase().merchants;
+  const slotLabels = (db.settings.pickupTimes || []).map((t) => t.label);
+  db.products = (db.products || []).map((pr) => ({ topCategory: '商品', merchantId: '', slots: slotLabels, ...pr }));
   if (!db.users.some((u) => u.role === 'director')) {
     db.users.push(await makeUser({ role: 'director', username: 'piaopiaony', password: 'pyyznb666', name: '董事', status: 'active' }));
     await writeDB(env, db);
@@ -119,6 +129,7 @@ function nowHM() {
   return `${parts.find((p) => p.type === 'hour')?.value ?? '00'}:${parts.find((p) => p.type === 'minute')?.value ?? '00'}`;
 }
 function todayCN() { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai' }).format(new Date()); }
+function tomorrowCN() { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai' }).format(new Date(Date.now() + 86400000)); }
 
 function makeCode(orders) {
   for (let i = 0; i < 100; i++) {
@@ -201,6 +212,10 @@ async function handleApi(request, env, url) {
   const method = request.method;
 
   // ---- public ----
+  if (p === '/api/merchants' && method === 'GET') {
+    const db = await readDB(env);
+    return json({ merchants: (db.merchants || []).filter((m) => m.active).sort((a, b) => (a.sort || 0) - (b.sort || 0)) });
+  }
   if (p === '/api/products' && method === 'GET') {
     const db = await readDB(env);
     return json({ products: db.products.filter((x) => x.active).sort((a, b) => a.category.localeCompare(b.category, 'zh') || a.sort - b.sort) });
@@ -219,7 +234,6 @@ async function handleApi(request, env, url) {
     const body = await request.json().catch(() => ({}));
     const db = await readDB(env);
     if (db.settings.paused) throw new Error('团长暂时关闭了下单，请稍后再试');
-    if (nowHM() > db.settings.cutoff) throw new Error(`今日已截单（${db.settings.cutoff}），明天请早`);
     if (!body.name?.trim()) throw new Error('请填写姓名');
     if (!body.className?.trim()) throw new Error('请填写班级');
     if (!body.pickupPoint?.trim()) throw new Error('请选择取货点');
@@ -251,6 +265,8 @@ async function handleApi(request, env, url) {
       pickupDate = String(body.pickupDate || '');
       if (!/^\d{4}-\d{2}-\d{2}$/.test(pickupDate)) throw new Error('请选择预订日期');
       if (pickupDate < todayCN() || (pickupDate === todayCN() && pickupTime <= nowHM())) throw new Error('预订时间必须在未来');
+    } else {
+      pickupDate = pickupTime > nowHM() ? todayCN() : tomorrowCN();
     }
     const order = {
       id: rid('o'), code: makeCode(db.orders),
@@ -366,7 +382,7 @@ async function handleApi(request, env, url) {
   if (p === '/api/admin/data' && method === 'GET') {
     const db = a.db;
     return json({
-      user: publicUser(a.user), products: db.products, orders: [...db.orders].sort((x, y) => y.createdAt.localeCompare(x.createdAt)),
+      user: publicUser(a.user), merchants: db.merchants || [], products: db.products, orders: [...db.orders].sort((x, y) => y.createdAt.localeCompare(x.createdAt)),
       settings: db.settings, summary: buildSummary(db.orders), stats: orderStats(db.orders), now: nowHM(),
       pendingLeaders: db.users.filter((u) => u.role === 'leader' && u.status === 'pending').map(publicUser),
       pendingRiders: db.users.filter((u) => u.role === 'rider' && u.status === 'pending').map((u) => ({ ...publicUser(u), answers: u.answers })),
@@ -439,6 +455,8 @@ async function handleApi(request, env, url) {
         stock: Math.max(0, Math.floor(Number(product.stock) || 0)), active: !!product.active,
         sort: Math.floor(Number(product.sort) || 0), emoji: String(product.emoji || '🍽️').slice(0, 8),
         topCategory: String(product.topCategory || '').trim().slice(0, 20) || '商品',
+        merchantId: String(product.merchantId || '').slice(0, 40),
+        slots: Array.isArray(product.slots) ? product.slots.map((x) => String(x).slice(0, 12)).slice(0, 12) : [],
       };
       if (!clean.name || !clean.category) throw new Error('商品名称和分类必填');
       const idx = db.products.findIndex((x) => x.id === clean.id);
@@ -448,6 +466,28 @@ async function handleApi(request, env, url) {
     }
     if (body.action === 'product-delete') {
       db.products = db.products.filter((x) => x.id !== body.id);
+      await writeDB(env, db);
+      return json({ ok: true });
+    }
+    if (body.action === 'merchant-save') {
+      const m = body.merchant || {};
+      const clean = {
+        id: m.id || `m-${Date.now().toString(36)}`,
+        name: String(m.name || '').trim().slice(0, 30),
+        emoji: String(m.emoji || '🏪').slice(0, 8),
+        desc: String(m.desc || '').slice(0, 60),
+        active: !!m.active,
+        sort: Math.floor(Number(m.sort) || 0),
+      };
+      if (!clean.name) throw new Error('商家名称必填');
+      const idx = db.merchants.findIndex((x) => x.id === clean.id);
+      if (idx >= 0) db.merchants[idx] = clean; else db.merchants.push(clean);
+      await writeDB(env, db);
+      return json({ merchant: clean });
+    }
+    if (body.action === 'merchant-delete') {
+      db.merchants = db.merchants.filter((x) => x.id !== body.id);
+      db.products = db.products.map((x) => (x.merchantId === body.id ? { ...x, merchantId: '' } : x));
       await writeDB(env, db);
       return json({ ok: true });
     }
