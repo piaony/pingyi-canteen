@@ -1,0 +1,75 @@
+# 平邑一中 · 代购下单（H5）
+
+手机优先的校园代购下单网站：菜单展示 → 购物车 → 下单 → 团长后台自动汇总 / 标记付款 / 导出 Excel。
+Next.js 15（App Router）+ 本地 JSON 存储（开箱即用）或 Supabase（云端部署）。
+
+## 一、本地启动
+
+```bash
+pnpm install
+pnpm dev        # 打开 http://localhost:3000
+```
+
+生产模式：
+
+```bash
+pnpm build && pnpm start
+```
+
+同一 Wi-Fi 下手机访问：`http://<电脑或手机IP>:3000`（启动参数已监听 0.0.0.0）。
+
+## 二、后台口令
+
+默认口令 `admin123`。正式使用前创建 `.env.local`：
+
+```
+ADMIN_PASSWORD=你的口令
+ADMIN_SECRET=随便一串随机字符
+```
+
+后台地址 `/admin`。设置页可改：截单时间、取货时间、取货点、公告、收款码图片链接、暂停接单。
+商品页可改价格/库存/上下架，可新增和删除商品。
+
+## 三、功能清单
+
+- 学生端：分类菜单、库存显示、购物车、备注（少辣/去冰）、取货点、订单号查询
+- 团长端：登录、采购汇总（按商品合并数量+备注）、订单状态（待付款→已付款→可取货→已完成/取消）、库存自动扣减与取消回补、导出 CSV（Excel 可打开）、截单后自动拒单
+- 默认菜单：糖葫芦 / 麻辣烫 / 奶茶 / 小吃 共 12 个示例商品
+
+## 四、部署到公网（免费）
+
+### 方式 1：Vercel + Supabase（推荐，链接可直接发微信群）
+
+1. 在 supabase.com 新建项目 → SQL Editor 执行 `supabase/schema.sql`。
+2. 在 Vercel 导入本仓库，环境变量填：
+   - `SUPABASE_URL`（Supabase 项目 URL）
+   - `SUPABASE_SERVICE_ROLE_KEY`（Supabase service_role key，只放服务端）
+   - `ADMIN_PASSWORD`、`ADMIN_SECRET`
+3. 部署完成后得到 `https://xxx.vercel.app` 链接。
+
+注意：Vercel 的文件系统不持久，**部署到 Vercel 必须配置 Supabase**；未配置时自动使用本地 `data/db.json`，仅适合本机/局域网运行。
+
+### 方式 2：本机/校园电脑长期运行（零成本）
+
+`pnpm build && pnpm start`，用内网 IP 或内网穿透给同学访问。数据保存在 `data/db.json`，备份该文件即可。
+
+## 五、目录结构
+
+```
+app/                 页面与 API 路由
+  page.tsx           菜单首页
+  checkout/          结算页
+  orders/            订单查询
+  admin/             团长后台
+  api/               接口（products / orders / settings / admin）
+lib/                 类型、存储层、汇总导出、时间、鉴权
+supabase/schema.sql  云端数据库脚本（含下单事务函数）
+data/db.json         本地数据（自动生成）
+```
+
+## 六、注意事项
+
+- 截单判断用北京时间（Asia/Shanghai），不依赖服务器时区。
+- 库存与订单在本地模式下串行写入，避免并发超卖；云端模式由 `create_order` 事务函数保证。
+- 微信支付个人无资质，本方案采用「收款码 + 团长后台手动标记已付款」。
+- 建议把截单/取货时间安排在午休、放学时段，避免影响上课。
