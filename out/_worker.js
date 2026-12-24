@@ -430,6 +430,29 @@ async function handleApi(request, env, url) {
   const method = request.method;
 
   // ---- public ----
+  if (p === '/api/bootstrap' && method === 'GET') {
+    const cache = caches.default;
+    const key = new Request(new URL('/api/bootstrap', url.origin).toString());
+    let res = await cache.match(key);
+    if (!res) {
+      const db = await readDB(env);
+      const sales = {};
+      for (const o of db.orders) {
+        if (o.status === 'cancelled') continue;
+        for (const it of o.items) sales[it.productId] = (sales[it.productId] || 0) + it.qty;
+      }
+      const payload = {
+        products: db.products.filter((x) => x.active).sort((a, b) => a.category.localeCompare(b.category, 'zh') || a.sort - b.sort),
+        settings: db.settings,
+        merchants: (db.merchants || []).filter((m) => m.active).sort((a, b) => (a.sort || 0) - (b.sort || 0)),
+        sales,
+        now: nowHM(),
+      };
+      res = new Response(JSON.stringify(payload), { headers: { ...JSON_H, 'cache-control': 'public, max-age=30, stale-while-revalidate=60' } });
+      await cache.put(key, res.clone());
+    }
+    return res;
+  }
   if (p === '/api/hot' && method === 'GET') {
     const db = await readDB(env);
     const sales = {};
