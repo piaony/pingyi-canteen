@@ -226,6 +226,7 @@ function seedBase() {
       {"id": "p-185", "name": "酷爽青提泡泡", "category": "噗呲气泡", "merchantId": "m-9", "price": 10.0, "spec": "", "stock": 50, "active": true, "sort": 185, "slots": ["早上", "晚上"], "emoji": "🧋"},
     ],
     services: [],
+    submissions: [],
     orders: [], users: [], invites: [],
   };
 }
@@ -272,6 +273,7 @@ async function readDB(env) {
   if (!Array.isArray(db.settings.categories) || db.settings.categories.length === 0) db.settings.categories = seedBase().settings.categories;
   db.merchants = db.merchants || seedBase().merchants;
   db.services = db.services || [];
+  db.submissions = db.submissions || [];
   const slotLabels = (db.settings.pickupTimes || []).map((t) => t.label);
   db.products = (db.products || []).map((pr) => {
     const valid = (Array.isArray(pr.slots) ? pr.slots : []).filter((x) => slotLabels.includes(x));
@@ -659,6 +661,23 @@ async function handleApi(request, env, url) {
     await writeDB(env, db);
     return json({ ok: true, order });
   }
+  if (p === '/api/submissions' && method === 'POST') {
+    const body = await request.json().catch(() => ({}));
+    const type = body.type === 'merchant' ? 'merchant' : 'student';
+    const name = String(body.name || '').trim().slice(0, 30);
+    const contact = String(body.contact || '').trim().slice(0, 40);
+    const content = String(body.content || '').trim().slice(0, 500);
+    if (!content) return fail('请填写内容', 400);
+    if (type === 'merchant' && !name) return fail('请填写店名', 400);
+    const db = await readDB(env);
+    const recent = db.submissions.filter((x) => Date.now() - new Date(x.createdAt).getTime() < 30000 && x.content === content);
+    if (recent.length > 0) return fail('提交太频繁，请稍后再试', 429);
+    const item = { id: rid('sub'), type, name, contact, content, status: 'pending', createdAt: new Date().toISOString() };
+    db.submissions.push(item);
+    if (db.submissions.length > 300) db.submissions = db.submissions.slice(-300);
+    await writeDB(env, db);
+    return json({ ok: true, submission: item }, 201);
+  }
   if (p === '/api/orders/rate' && method === 'POST') {
     const body = await request.json().catch(() => ({}));
     const db = await readDB(env);
@@ -725,6 +744,7 @@ async function handleApi(request, env, url) {
       riders: db.users.filter((u) => u.role === 'rider' && u.status === 'active').map(publicUser),
       invites: db.invites.slice(-20).reverse(),
       services: db.services || [],
+      submissions: [...(db.submissions || [])].sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
       logs: (db.logs || []).slice(-100).reverse(),
       isDirector: a.user.role === 'director',
     });
@@ -870,6 +890,20 @@ async function handleApi(request, env, url) {
       await writeDB(env, db);
       return json({ ok: true });
     }
+    if (body.action === 'submission-status') {
+      const it = (db.submissions || []).find((x) => x.id === body.id);
+      if (!it) throw new Error('投稿不存在');
+      it.status = body.status === 'done' ? 'done' : 'pending';
+      addLog(db, a.user, 'submission-status', it.id);
+      await writeDB(env, db);
+      return json({ ok: true });
+    }
+    if (body.action === 'submission-delete') {
+      db.submissions = (db.submissions || []).filter((x) => x.id !== body.id);
+      addLog(db, a.user, 'submission-delete', String(body.id));
+      await writeDB(env, db);
+      return json({ ok: true });
+    }
     if (body.action === 'service-save') {
       const m = body.service || {};
       const clean = {
@@ -885,6 +919,7 @@ async function handleApi(request, env, url) {
       };
       if (!clean.name) throw new Error('模块名称必填');
       db.services = db.services || [];
+  db.submissions = db.submissions || [];
       const idx = db.services.findIndex((x) => x.id === clean.id);
       if (idx >= 0) db.services[idx] = clean; else db.services.push(clean);
       addLog(db, a.user, 'service-save', clean.name);

@@ -22,6 +22,7 @@ export default function MePage() {
       </div>
       <div className="card" style={{ marginBottom: 10 }}>
         <Link className="btn block ghost" href="/orders/" style={{ marginBottom: 8 }}>我的订单</Link>
+        <Link className="btn block ghost" href="/submit/" style={{ marginBottom: 8 }}>📝 投稿想吃的 / 商家入驻</Link>
         <Link className="btn block ghost" href="/rider/" style={{ marginBottom: 8 }}>注册 / 登录送货员</Link>
         <Link className="btn block ghost" href="/">返回菜单</Link>
       </div>

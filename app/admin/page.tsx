@@ -11,6 +11,7 @@ import { parseCSV, parseXlsx, rowsToMenu } from '@/lib/importExcel';
 interface UserInfo { id: string; username: string; name: string; status: string; phone?: string; className?: string; answers?: string[]; }
 interface InviteInfo { token: string; used: boolean; createdAt: string; }
 interface LogInfo { time: string; user: string; role: string; action: string; detail: string; }
+interface Submission { id: string; type: string; name: string; contact: string; content: string; status: string; createdAt: string; }
 interface AdminData {
   user: { id: string; role: string; username: string; name: string };
   products: Product[];
@@ -26,10 +27,11 @@ interface AdminData {
   riders: UserInfo[];
   invites: InviteInfo[];
   logs: LogInfo[];
+  submissions: Submission[];
   isDirector: boolean;
 }
 type Tab = 'home' | 'orders' | 'products' | 'more';
-type Sub = 'merchants' | 'services' | 'settings' | 'audit' | 'invite' | 'logs' | null;
+type Sub = 'merchants' | 'services' | 'submissions' | 'settings' | 'audit' | 'invite' | 'logs' | null;
 
 async function api(url: string, init?: RequestInit, retries = 2): Promise<Response> {
   let last: unknown;
@@ -632,6 +634,7 @@ export default function AdminPage() {
         <div className="card">
           <div className="list-row" onClick={() => setSub('merchants')}><span>🏪 商家管理</span><span className="muted">一键上架 / 下架</span></div>
           <div className="list-row" onClick={() => setSub('services')}><span>🧩 服务模块</span><span className="muted">校园服务入口</span></div>
+          <div className="list-row" onClick={() => setSub('submissions')}><span>📝 投稿 / 商家入驻</span>{data.submissions.filter((x) => x.status === 'pending').length > 0 && <span className="badge-dot">{data.submissions.filter((x) => x.status === 'pending').length}</span>}</div>
           <div className="list-row" onClick={() => setSub('settings')}><span>⚙️ 店铺设置</span><span className="muted">公告、时段、配送费</span></div>
           <div className="list-row" onClick={() => setSub('audit')}><span>✅ 审核</span>{pendingAudit > 0 && <span className="badge-dot">{pendingAudit}</span>}</div>
           <div className="list-row" onClick={() => setSub('invite')}><span>✉️ 邀请团长</span><span className="muted">生成邀请链接</span></div>
@@ -676,6 +679,27 @@ export default function AdminPage() {
                 );
               })}
               <button className="btn ghost block" onClick={() => setMerchantsDraft((l) => [...l, { id: `m-new-${Date.now().toString(36)}`, name: '', emoji: '🏪', desc: '', active: true, sort: l.length + 1 }])}>＋ 新增商家</button>
+            </div>
+          )}
+
+          {sub === 'submissions' && (
+            <div className="card">
+              <b>学生投稿 / 商家入驻</b>
+              {data.submissions.length === 0 && <div className="muted" style={{ marginTop: 8 }}>暂无投稿</div>}
+              {data.submissions.map((it) => (
+                <div className="admin-order" key={it.id} style={{ marginTop: 10 }}>
+                  <div className="order-head">
+                    <span className="code">{it.type === 'merchant' ? '🏪 商家入驻' : '🍽️ 学生想吃的'} · {it.name || '匿名'}</span>
+                    <span className={`badge ${it.status === 'done' ? 'completed' : 'pending_payment'}`}>{it.status === 'done' ? '已处理' : '待处理'}</span>
+                  </div>
+                  <div className="order-meta">{it.content}<br />联系：{it.contact || '未填'} · {new Date(it.createdAt).toLocaleString('zh-CN', { hour12: false })}</div>
+                  <div className="admin-actions">
+                    {it.status !== 'done' && <button className="btn small" disabled={busy} onClick={() => action({ action: 'submission-status', id: it.id, status: 'done' }, '已标记处理')}>标记已处理</button>}
+                    {it.status === 'done' && <button className="btn small gray" disabled={busy} onClick={() => action({ action: 'submission-status', id: it.id, status: 'pending' }, '已恢复待处理')}>恢复待处理</button>}
+                    <button className="btn small danger" disabled={busy} onClick={() => { if (window.confirm('确定删除这条投稿吗？')) action({ action: 'submission-delete', id: it.id }, '已删除'); }}>删除</button>
+                  </div>
+                </div>
+              ))}
             </div>
           )}
 
