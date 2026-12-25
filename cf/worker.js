@@ -225,6 +225,7 @@ function seedBase() {
       {"id": "p-184", "name": "粉荔泡泡", "category": "噗呲气泡", "merchantId": "m-9", "price": 10.0, "spec": "", "stock": 50, "active": true, "sort": 184, "slots": ["早上", "晚上"], "emoji": "🧋"},
       {"id": "p-185", "name": "酷爽青提泡泡", "category": "噗呲气泡", "merchantId": "m-9", "price": 10.0, "spec": "", "stock": 50, "active": true, "sort": 185, "slots": ["早上", "晚上"], "emoji": "🧋"},
     ],
+    services: [],
     orders: [], users: [], invites: [],
   };
 }
@@ -270,6 +271,7 @@ async function readDB(env) {
   if (!Array.isArray(db.settings.pickupTimes) || db.settings.pickupTimes.length === 0) db.settings.pickupTimes = seedBase().settings.pickupTimes;
   if (!Array.isArray(db.settings.categories) || db.settings.categories.length === 0) db.settings.categories = seedBase().settings.categories;
   db.merchants = db.merchants || seedBase().merchants;
+  db.services = db.services || [];
   const slotLabels = (db.settings.pickupTimes || []).map((t) => t.label);
   db.products = (db.products || []).map((pr) => {
     const valid = (Array.isArray(pr.slots) ? pr.slots : []).filter((x) => slotLabels.includes(x));
@@ -434,6 +436,10 @@ async function handleApi(request, env, url) {
   const method = request.method;
 
   // ---- public ----
+  if (p === '/api/services' && method === 'GET') {
+    const db = await readDB(env);
+    return json({ services: (db.services || []).filter((s) => s.active).sort((a, b) => (a.sort || 0) - (b.sort || 0)) });
+  }
   if (p === '/api/bootstrap' && method === 'GET') {
     const cache = caches.default;
     const key = new Request(new URL('/api/bootstrap', url.origin).toString());
@@ -449,6 +455,7 @@ async function handleApi(request, env, url) {
         products: db.products.filter((x) => x.active).sort((a, b) => a.category.localeCompare(b.category, 'zh') || a.sort - b.sort),
         settings: db.settings,
         merchants: (db.merchants || []).filter((m) => m.active).sort((a, b) => (a.sort || 0) - (b.sort || 0)),
+        services: (db.services || []).filter((s) => s.active).sort((a, b) => (a.sort || 0) - (b.sort || 0)),
         sales,
         now: nowHM(),
       };
@@ -717,6 +724,7 @@ async function handleApi(request, env, url) {
       pendingRiders: db.users.filter((u) => u.role === 'rider' && u.status === 'pending').map((u) => ({ ...publicUser(u), answers: u.answers })),
       riders: db.users.filter((u) => u.role === 'rider' && u.status === 'active').map(publicUser),
       invites: db.invites.slice(-20).reverse(),
+      services: db.services || [],
       logs: (db.logs || []).slice(-100).reverse(),
       isDirector: a.user.role === 'director',
     });
@@ -859,6 +867,33 @@ async function handleApi(request, env, url) {
       if (u.role === 'rider' && !['leader', 'director'].includes(a.user.role)) throw new Error('无权限');
       u.status = body.action === 'approve-user' ? 'active' : 'rejected';
       addLog(db, a.user, body.action, u.username);
+      await writeDB(env, db);
+      return json({ ok: true });
+    }
+    if (body.action === 'service-save') {
+      const m = body.service || {};
+      const clean = {
+        id: m.id || `s-${Date.now().toString(36)}`,
+        name: String(m.name || '').trim().slice(0, 30),
+        emoji: String(m.emoji || '✨').slice(0, 8),
+        desc: String(m.desc || '').slice(0, 80),
+        content: String(m.content || '').slice(0, 1000),
+        image: String(m.image || '').slice(0, 80),
+        link: String(m.link || '').slice(0, 300),
+        active: m.active !== false,
+        sort: Math.floor(Number(m.sort) || 0),
+      };
+      if (!clean.name) throw new Error('模块名称必填');
+      db.services = db.services || [];
+      const idx = db.services.findIndex((x) => x.id === clean.id);
+      if (idx >= 0) db.services[idx] = clean; else db.services.push(clean);
+      addLog(db, a.user, 'service-save', clean.name);
+      await writeDB(env, db);
+      return json({ service: clean });
+    }
+    if (body.action === 'service-delete') {
+      db.services = (db.services || []).filter((x) => x.id !== body.id);
+      addLog(db, a.user, 'service-delete', String(body.id));
       await writeDB(env, db);
       return json({ ok: true });
     }

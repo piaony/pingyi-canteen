@@ -9,6 +9,18 @@ export interface Merchant {
   sort?: number;
 }
 
+export interface ServiceModule {
+  id: string;
+  name: string;
+  emoji?: string;
+  desc?: string;
+  content?: string;
+  image?: string;
+  link?: string;
+  active: boolean;
+  sort?: number;
+}
+
 export interface Product {
   id: string;
   name: string;

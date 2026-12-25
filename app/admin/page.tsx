@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import type { Merchant, Order, OrderStatus, Product, Settings } from '@/lib/types';
+import type { Merchant, Order, OrderStatus, Product, ServiceModule, Settings } from '@/lib/types';
 import { STATUS_LABEL } from '@/lib/types';
 import type { SummaryRow } from '@/lib/summary';
 import { uploadImage } from '@/lib/upload';
@@ -15,6 +15,7 @@ interface AdminData {
   user: { id: string; role: string; username: string; name: string };
   products: Product[];
   merchants: Merchant[];
+  services: ServiceModule[];
   orders: Order[];
   settings: Settings;
   summary: SummaryRow[];
@@ -28,7 +29,7 @@ interface AdminData {
   isDirector: boolean;
 }
 type Tab = 'home' | 'orders' | 'products' | 'more';
-type Sub = 'merchants' | 'settings' | 'audit' | 'invite' | 'logs' | null;
+type Sub = 'merchants' | 'services' | 'settings' | 'audit' | 'invite' | 'logs' | null;
 
 async function api(url: string, init?: RequestInit, retries = 2): Promise<Response> {
   let last: unknown;
@@ -118,6 +119,8 @@ export default function AdminPage() {
   const [expandedOrder, setExpandedOrder] = useState('');
   const [selectedOrders, setSelectedOrders] = useState<Record<string, boolean>>({});
   const [selectedProducts, setSelectedProducts] = useState<Record<string, boolean>>({});
+  const [servicesDraft, setServicesDraft] = useState<ServiceModule[]>([]);
+  const [editingService, setEditingService] = useState<ServiceModule | null>(null);
 
   async function load(opts?: { keepDrafts?: boolean }) {
     const res = await api('/api/admin/data', { cache: 'no-store' });
@@ -128,6 +131,7 @@ export default function AdminPage() {
     if (!opts?.keepDrafts) {
       setProductsDraft(d.products);
       setMerchantsDraft(d.merchants ?? []);
+      setServicesDraft(d.services ?? []);
       setSettingsDraft(d.settings);
       setPickupText((d.settings.pickupTimes ?? []).map((t: { label: string; time: string }) => `${t.label} ${t.time}`).join('\n'));
     }
@@ -270,6 +274,24 @@ export default function AdminPage() {
       await action({ action: 'import-products', ...menu, replace: importReplace }, `已导入 ${menu.products.length} 个商品`);
     } catch (err) { setError(err instanceof Error ? err.message : '导入失败'); }
     finally { setUploading(false); }
+  }
+
+  async function moveService(idx: number, dir: number) {
+    const j = idx + dir;
+    if (j < 0 || j >= servicesDraft.length) return;
+    const list = [...servicesDraft];
+    [list[idx], list[j]] = [list[j], list[idx]];
+    const next = list.map((sv, i) => ({ ...sv, sort: i + 1 }));
+    setServicesDraft(next);
+    setBusy(true); setError('');
+    try {
+      for (const sv of next) {
+        const r = await api('/api/admin/action', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'service-save', service: sv }) });
+        if (!r.ok) throw new Error('排序保存失败');
+      }
+      setMsg('排序已更新'); await load();
+    } catch (e) { setError(e instanceof Error ? e.message : '操作失败'); }
+    finally { setBusy(false); }
   }
 
   function openEditor(p: Product, isNew = false) { setEditing({ product: { ...p, options: p.options ? JSON.parse(JSON.stringify(p.options)) : undefined, flavors: p.flavors ? [...p.flavors] : undefined }, isNew }); }
@@ -609,6 +631,7 @@ export default function AdminPage() {
       {tab === 'more' && !sub && (
         <div className="card">
           <div className="list-row" onClick={() => setSub('merchants')}><span>🏪 商家管理</span><span className="muted">一键上架 / 下架</span></div>
+          <div className="list-row" onClick={() => setSub('services')}><span>🧩 服务模块</span><span className="muted">校园服务入口</span></div>
           <div className="list-row" onClick={() => setSub('settings')}><span>⚙️ 店铺设置</span><span className="muted">公告、时段、配送费</span></div>
           <div className="list-row" onClick={() => setSub('audit')}><span>✅ 审核</span>{pendingAudit > 0 && <span className="badge-dot">{pendingAudit}</span>}</div>
           <div className="list-row" onClick={() => setSub('invite')}><span>✉️ 邀请团长</span><span className="muted">生成邀请链接</span></div>
@@ -653,6 +676,65 @@ export default function AdminPage() {
                 );
               })}
               <button className="btn ghost block" onClick={() => setMerchantsDraft((l) => [...l, { id: `m-new-${Date.now().toString(36)}`, name: '', emoji: '🏪', desc: '', active: true, sort: l.length + 1 }])}>＋ 新增商家</button>
+            </div>
+          )}
+
+          {sub === 'services' && (
+            <div>
+              {editingService ? (
+                <div className="card">
+                  <div className="sheet-head">
+                    <b>{editingService.id ? '编辑服务模块' : '新增服务模块'}</b>
+                    <button className="btn small gray" onClick={() => setEditingService(null)}>返回</button>
+                  </div>
+                  <div className="field"><label>名称 *</label><input value={editingService.name} onChange={(e) => setEditingService({ ...editingService, name: e.target.value })} placeholder="如 现金换微信" /></div>
+                  <div className="field"><label>图标（emoji）</label><input value={editingService.emoji ?? ''} onChange={(e) => setEditingService({ ...editingService, emoji: e.target.value })} placeholder="如 💵" /></div>
+                  <div className="field"><label>简介</label><input value={editingService.desc ?? ''} onChange={(e) => setEditingService({ ...editingService, desc: e.target.value })} placeholder="一句话介绍" /></div>
+                  <div className="field"><label>详细说明</label><textarea value={editingService.content ?? ''} onChange={(e) => setEditingService({ ...editingService, content: e.target.value })} placeholder="兑换比例、时间、地点、注意事项…" /></div>
+                  <div className="field"><label>图片（选填，收款码/位置图）</label>
+                    <input type="file" accept="image/*" disabled={uploading} onChange={async (e) => {
+                      const f = e.target.files?.[0]; if (!f || !editingService) return;
+                      setUploading(true); setError('');
+                      try { const id = await uploadImage(f); setEditingService({ ...editingService, image: id }); }
+                      catch (err) { setError(err instanceof Error ? err.message : '上传失败'); }
+                      finally { setUploading(false); }
+                    }} />
+                    {editingService.image && <img src={`/api/file?id=${editingService.image}`} alt="预览" style={{ width: 120, borderRadius: 8, marginTop: 6 }} />}
+                  </div>
+                  <div className="field"><label>链接（选填）</label><input value={editingService.link ?? ''} onChange={(e) => setEditingService({ ...editingService, link: e.target.value })} placeholder="https://…" /></div>
+                  <div className="row2">
+                    <div className="field"><label>排序（小的在前）</label><input type="number" value={editingService.sort ?? 0} onChange={(e) => setEditingService({ ...editingService, sort: Number(e.target.value) })} /></div>
+                    <div className="field"><label>状态</label>
+                      <label className="check" style={{ paddingTop: 10 }}><input type="checkbox" checked={editingService.active} onChange={(e) => setEditingService({ ...editingService, active: e.target.checked })} />上架</label>
+                    </div>
+                  </div>
+                  <button className="btn block" disabled={busy || uploading} onClick={async () => {
+                    const ok = await action({ action: 'service-save', service: editingService }, '服务已保存');
+                    if (ok) setEditingService(null);
+                  }}>保存服务</button>
+                </div>
+              ) : (
+                <div>
+                  <div className="card" style={{ marginBottom: 10 }}>
+                    {servicesDraft.length === 0 && <div className="muted">还没有服务模块，点下方「新增服务」添加</div>}
+                    {servicesDraft.map((sv, idx) => (
+                      <div className="list-row" key={sv.id}>
+                        <span style={{ fontSize: 22 }}>{sv.emoji || '✨'}</span>
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                          <div style={{ fontWeight: 600 }}>{sv.name}</div>
+                          <div className="muted">{sv.desc || ''}</div>
+                        </div>
+                        <span className={`badge ${sv.active ? 'completed' : 'cancelled'}`}>{sv.active ? '上架中' : '已下架'}</span>
+                        <button className="btn small gray" disabled={busy || idx === 0} onClick={() => moveService(idx, -1)}>↑</button>
+                        <button className="btn small gray" disabled={busy || idx === servicesDraft.length - 1} onClick={() => moveService(idx, 1)}>↓</button>
+                        <button className="btn small ghost" onClick={() => setEditingService({ ...sv })}>编辑</button>
+                        <button className="btn small danger" disabled={busy} onClick={() => { if (window.confirm(`确定删除服务「${sv.name}」吗？`)) action({ action: 'service-delete', id: sv.id }, '已删除'); }}>删除</button>
+                      </div>
+                    ))}
+                  </div>
+                  <button className="btn ghost block" onClick={() => setEditingService({ id: '', name: '', emoji: '✨', desc: '', content: '', image: '', link: '', active: true, sort: servicesDraft.length + 1 })}>＋ 新增服务</button>
+                </div>
+              )}
             </div>
           )}
 

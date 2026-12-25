@@ -14,10 +14,11 @@ async function get(path) {
 const boot = await get('/api/bootstrap');
 let snap = null;
 if (boot?.products) {
-  snap = { products: boot.products, settings: boot.settings, merchants: boot.merchants, sales: boot.sales || {} };
+  snap = { products: boot.products, settings: boot.settings, merchants: boot.merchants, services: boot.services || [], sales: boot.sales || {} };
 } else {
   const [p, s, m, h] = await Promise.all([get('/api/products'), get('/api/settings'), get('/api/merchants'), get('/api/hot')]);
-  if (p && s && m) snap = { products: p.products || [], settings: s.settings || null, merchants: m.merchants || [], sales: h?.sales || {} };
+  const sv = await get('/api/services');
+  if (p && s && m) snap = { products: p.products || [], settings: s.settings || null, merchants: m.merchants || [], services: sv?.services || [], sales: h?.sales || {} };
 }
 if (snap) {
   fs.mkdirSync('data', { recursive: true });
