@@ -202,7 +202,7 @@ export default function HomeClient({ initial }: { initial: Snapshot | null }) {
     <div className="wrap">
       <div className="topbar">
         <div className="brand">
-          <div className="logo">🍱</div>
+          <img src="/icon-192.png" alt="校园美食站" className="logo-img" />
           <div>
             <h1>平邑一中 · 代购下单</h1>
             <p>选时段 → 选商家 / 分类 → 下单</p>

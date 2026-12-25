@@ -194,3 +194,4 @@ body { padding-bottom: 130px; }
 .sk-line { height: 14px; margin: 8px 0; }
 .sk-line.short { width: 60%; }
 @keyframes sk { 0% { background-position: 100% 0; } 100% { background-position: 0 0; } }
+.logo-img { width: 38px; height: 38px; border-radius: 12px; object-fit: cover; box-shadow: 0 6px 14px rgba(249,115,22,.25); }
