@@ -481,6 +481,7 @@ export default function AdminPage() {
                           </div>
                         </div>
                         <div className="row"><input value={p.spec ?? ''} placeholder="规格" onChange={(e) => updateDraft(p.id, { spec: e.target.value })} /><input value={p.emoji ?? ''} placeholder="图标" onChange={(e) => updateDraft(p.id, { emoji: e.target.value })} /></div>
+                        <div className="field"><label>每件个数（几个算 1 件，默认 1；包子/饼类填 3）</label><input type="number" min={1} value={p.perUnit ?? 1} onChange={(e) => updateDraft(p.id, { perUnit: Math.max(1, Number(e.target.value) || 1) })} /></div>
                         <div className="row">
                           <select value={p.merchantId || ''} onChange={(e) => updateDraft(p.id, { merchantId: e.target.value })}>
                             <option value="">（未归属商家）</option>
@@ -608,9 +609,15 @@ export default function AdminPage() {
           </div>
 
           <div className="card" style={{ marginBottom: 10 }}>
-            <b>送货小费（元/单）</b>
-            <div className="field" style={{ marginTop: 8 }}><input type="number" step="0.5" value={s.deliveryFee ?? 0} onChange={(e) => setSettingsDraft({ ...s, deliveryFee: Number(e.target.value) })} /></div>
-            <button className="btn small" disabled={busy} onClick={() => saveSettings({ deliveryFee: s.deliveryFee ?? 0 }, '小费已保存')}>保存小费</button>
+            <b>配送费（按件计费，仅送到教室收费）</b>
+            <div className="muted" style={{ margin: '6px 0' }}>早上时段</div>
+            <div className="row2">
+              <div className="field"><label>基础费（元）</label><input type="number" step="0.1" value={s.morningFee?.base ?? 1} onChange={(e) => setSettingsDraft({ ...s, morningFee: { ...(s.morningFee ?? { included: 3, extra: 0.25 }), base: Number(e.target.value) } })} /></div>
+              <div className="field"><label>包含件数</label><input type="number" value={s.morningFee?.included ?? 3} onChange={(e) => setSettingsDraft({ ...s, morningFee: { ...(s.morningFee ?? { base: 1, extra: 0.25 }), included: Number(e.target.value) } })} /></div>
+            </div>
+            <div className="field"><label>超出包含件数后每件加价（元）</label><input type="number" step="0.05" value={s.morningFee?.extra ?? 0.25} onChange={(e) => setSettingsDraft({ ...s, morningFee: { ...(s.morningFee ?? { base: 1, included: 3 }), extra: Number(e.target.value) } })} /></div>
+            <div className="field"><label>中午/晚上 每件配送费（元）</label><input type="number" step="0.1" value={s.otherFeePerUnit ?? 0.8} onChange={(e) => setSettingsDraft({ ...s, otherFeePerUnit: Number(e.target.value) })} /></div>
+            <button className="btn small" disabled={busy} onClick={() => saveSettings({ morningFee: s.morningFee ?? { base: 1, included: 3, extra: 0.25 }, otherFeePerUnit: s.otherFeePerUnit ?? 0.8 }, '配送费已保存')}>保存配送费</button>
           </div>
 
           <div className="card" style={{ marginBottom: 10 }}>

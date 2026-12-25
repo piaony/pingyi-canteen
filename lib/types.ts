@@ -18,6 +18,7 @@ export interface Product {
   slots?: string[];
   options?: { name: string; choices: { label: string; price: number }[] }[];
   flavors?: string[];
+  perUnit?: number;
   image?: string;
   price: number;
   spec?: string;
@@ -56,6 +57,7 @@ export interface Order {
   cashProofFileId?: string;
   deliveryMethod?: 'pickup' | 'delivery';
   deliveryFee?: number;
+  deliveryUnits?: number;
   deliveryAddress?: string;
   preorder?: boolean;
   pickupDate?: string;
@@ -77,6 +79,8 @@ export interface Settings {
   qrFileId?: string;
   announcementImage?: string;
   deliveryFee?: number;
+  morningFee?: { base: number; included: number; extra: number };
+  otherFeePerUnit?: number;
   riderQuestions?: string[];
   pickupTimes?: { label: string; time: string }[];
   categories?: string[];

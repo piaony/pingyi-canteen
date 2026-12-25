@@ -63,7 +63,19 @@ export default function CheckoutPage() {
     [cart, products],
   );
   const goodsTotal = Math.round(lines.reduce((s, l) => s + l.price * l.qty, 0) * 100) / 100;
-  const deliveryFee = deliveryMethod === 'delivery' ? Number(settings?.deliveryFee ?? 0) : 0;
+  const units = useMemo(
+    () => lines.reduce((s, l) => s + Math.ceil(l.qty / Math.max(1, Math.floor(l.product.perUnit || 1))), 0),
+    [lines],
+  );
+  const deliveryFee = useMemo(() => {
+    if (deliveryMethod !== 'delivery') return 0;
+    const label = (settings?.pickupTimes ?? []).find((t) => t.time === pickupTime)?.label || '';
+    const mf = settings?.morningFee ?? { base: 1, included: 3, extra: 0.25 };
+    let fee = 0;
+    if (label === '早上') fee = units <= mf.included ? mf.base : mf.base + (units - mf.included) * mf.extra;
+    else fee = units * Number(settings?.otherFeePerUnit ?? 0.8);
+    return Math.round(fee * 100) / 100;
+  }, [deliveryMethod, pickupTime, units, settings]);
   const total = Math.round((goodsTotal + deliveryFee) * 100) / 100;
 
   function setQty(key: string, qty: number) {
@@ -284,7 +296,7 @@ export default function CheckoutPage() {
           <div style={{ display: 'flex', gap: 8 }}>
             <button type="button" className={`btn small ${deliveryMethod === 'pickup' ? '' : 'gray'}`} style={{ flex: 1 }} onClick={() => setDeliveryMethod('pickup')}>到点自取</button>
             <button type="button" className={`btn small ${deliveryMethod === 'delivery' ? '' : 'gray'}`} style={{ flex: 1 }} onClick={() => setDeliveryMethod('delivery')}>
-              送货上门 +¥{settings?.deliveryFee ?? 0}
+              送货上门（计件）
             </button>
           </div>
         </div>

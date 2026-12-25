@@ -20,8 +20,11 @@ function seedBase() {
       riderQuestions: ['你是否能保证按时送到？', '你熟悉的楼栋/班级是？'],
       pickupTimes: [
         { label: '早上', time: '07:00' },
+        { label: '中午', time: '12:10' },
         { label: '晚上', time: '18:00' },
       ],
+      morningFee: { base: 1, included: 3, extra: 0.25 },
+      otherFeePerUnit: 0.8,
       categories: ['早餐', '午餐', '晚餐', '学习用具', '商品'],
     },
     merchants: [
@@ -354,7 +357,8 @@ function validateItems(db, items) {
       throw new Error(`请选择「${product.name}」的口味`);
     }
     if (v.qty > product.stock) throw new Error(`「${product.name}」库存不足，仅剩 ${product.stock} 份`);
-    resolved.push({ ...v, price });
+    const per = Math.max(1, Math.floor(Number(product.perUnit) || 1));
+    resolved.push({ ...v, price, units: Math.ceil(v.qty / per) });
   }
   return resolved;
 }
@@ -496,7 +500,6 @@ async function handleApi(request, env, url) {
     const file = await env.DB.prepare('SELECT id FROM files WHERE id = ?').bind(body.proofId).first();
     if (!file) throw new Error('付款凭证无效，请重新上传');
     const deliveryMethod = body.deliveryMethod === 'delivery' ? 'delivery' : 'pickup';
-    const deliveryFee = deliveryMethod === 'delivery' ? Number(db.settings.deliveryFee) || 0 : 0;
     if (deliveryMethod === 'delivery' && !String(body.deliveryAddress || '').trim()) throw new Error('请填写送货地址（班级/座位）');
     let cashGiven = null, cashChange = null;
     const resolved = validateItems(db, body.items);
@@ -506,6 +509,19 @@ async function handleApi(request, env, url) {
       price: r.price, qty: r.qty, note: r.note, option: r.option, flavor: r.flavor,
     }));
     const goodsTotal = Math.round(items.reduce((s, it) => s + it.price * it.qty, 0) * 100) / 100;
+    const units = resolved.reduce((s, r) => s + r.units, 0);
+    let deliveryFee = 0;
+    const slot = (db.settings.pickupTimes || []).find((x) => x.time === body.pickupTime);
+    if (!slot) throw new Error('请选择取餐时间');
+    if (deliveryMethod === 'delivery') {
+      const mf = db.settings.morningFee || { base: 1, included: 3, extra: 0.25 };
+      if (slot.label === '早上') {
+        deliveryFee = units <= Number(mf.included) ? Number(mf.base) : Number(mf.base) + (units - Number(mf.included)) * Number(mf.extra);
+      } else {
+        deliveryFee = units * (Number(db.settings.otherFeePerUnit) || 0);
+      }
+      deliveryFee = Math.round(deliveryFee * 100) / 100;
+    }
     const total = Math.round((goodsTotal + deliveryFee) * 100) / 100;
     if (paymentMethod === 'cash') {
       cashGiven = Number(body.cashGiven); cashChange = Number(body.cashChange);
@@ -515,8 +531,6 @@ async function handleApi(request, env, url) {
     }
     const preorder = !!body.preorder;
     let pickupDate = '', pickupTime = '', pickupLabel = '';
-    const slot = (db.settings.pickupTimes || []).find((x) => x.time === body.pickupTime);
-    if (!slot) throw new Error('请选择取餐时间');
     pickupTime = slot.time; pickupLabel = slot.label;
     if (preorder) {
       pickupDate = String(body.pickupDate || '');
@@ -532,7 +546,7 @@ async function handleApi(request, env, url) {
       note: String(body.note || '').trim().slice(0, 100),
       total, goodsTotal, status: 'pending_payment', createdAt: new Date().toISOString(), items,
       paymentMethod, cashGiven, cashChange, proofFileId: body.proofId, cashProofFileId: '',
-      deliveryMethod, deliveryFee, deliveryAddress: String(body.deliveryAddress || '').trim().slice(0, 60),
+      deliveryMethod, deliveryFee, deliveryUnits: units, deliveryAddress: String(body.deliveryAddress || '').trim().slice(0, 60),
       preorder, pickupDate, pickupTime, pickupLabel, riderId: '', completedAt: '',
     };
     for (const r of resolved) r.product.stock -= r.qty;
@@ -726,6 +740,11 @@ async function handleApi(request, env, url) {
       if (s.qrUrl !== undefined) next.qrUrl = String(s.qrUrl || '').slice(0, 500);
       if (s.qrFileId !== undefined) next.qrFileId = String(s.qrFileId || '').slice(0, 80);
       if (s.deliveryFee !== undefined) next.deliveryFee = Math.max(0, Number(s.deliveryFee) || 0);
+      if (s.morningFee !== undefined) {
+        const mf = s.morningFee || {};
+        next.morningFee = { base: Math.max(0, Number(mf.base) || 0), included: Math.max(0, Math.floor(Number(mf.included) || 0)), extra: Math.max(0, Number(mf.extra) || 0) };
+      }
+      if (s.otherFeePerUnit !== undefined) next.otherFeePerUnit = Math.max(0, Number(s.otherFeePerUnit) || 0);
       if (s.riderQuestions !== undefined) next.riderQuestions = (Array.isArray(s.riderQuestions) ? s.riderQuestions : []).map((x) => String(x).trim()).filter(Boolean).slice(0, 10);
       if (s.pickupTimes !== undefined) next.pickupTimes = (Array.isArray(s.pickupTimes) ? s.pickupTimes : []).map((x) => ({ label: String(x.label || '').trim().slice(0, 12), time: String(x.time || '') })).filter((x) => x.label && /^\d{2}:\d{2}$/.test(x.time)).slice(0, 12);
       if (s.categories !== undefined) next.categories = (Array.isArray(s.categories) ? s.categories : []).map((x) => String(x).trim()).filter(Boolean).slice(0, 20);
@@ -734,9 +753,12 @@ async function handleApi(request, env, url) {
       if (next.categories.length === 0) next.categories = ['商品'];
       db.settings = next;
       const labels = next.pickupTimes.map((t) => t.label);
+      const oldLabels = (cur.pickupTimes || []).map((t) => t.label);
+      const added = labels.filter((l) => !oldLabels.includes(l));
       db.products = db.products.map((pr) => {
         const valid = (Array.isArray(pr.slots) ? pr.slots : []).filter((x) => labels.includes(x));
-        return { ...pr, slots: valid.length ? valid : labels };
+        const merged = Array.from(new Set([...valid, ...added]));
+        return { ...pr, slots: merged.length ? merged : labels };
       });
       addLog(db, a.user, 'settings', Object.keys(s).join(','));
       await writeDB(env, db);
@@ -759,6 +781,7 @@ async function handleApi(request, env, url) {
         })).filter((o) => o.name && o.choices.length).slice(0, 3) : [],
         flavors: Array.isArray(product.flavors) ? product.flavors.map((x) => String(x).trim().slice(0, 20)).filter(Boolean).slice(0, 60) : [],
         image: String(product.image || '').slice(0, 80),
+        perUnit: Math.max(1, Math.floor(Number(product.perUnit) || 1)),
       };
       if (!clean.name || !clean.category) throw new Error('商品名称和分类必填');
       const idx = db.products.findIndex((x) => x.id === clean.id);
@@ -881,6 +904,7 @@ async function handleApi(request, env, url) {
         options: Array.isArray(pr.options) ? pr.options.map((o) => ({ name: String(o.name || '').slice(0, 10), choices: (Array.isArray(o.choices) ? o.choices : []).map((c) => ({ label: String(c.label || '').slice(0, 16), price: Math.max(0, Number(c.price) || 0) })).filter((c) => c.label).slice(0, 20) })).filter((o) => o.name && o.choices.length).slice(0, 3) : [],
         flavors: Array.isArray(pr.flavors) ? pr.flavors.map((x) => String(x).trim().slice(0, 20)).filter(Boolean).slice(0, 60) : [],
         image: String(pr.image || '').slice(0, 80),
+        perUnit: Number(pr.perUnit) > 0 ? Math.max(1, Math.floor(Number(pr.perUnit))) : (/包子|饼/.test(String(pr.name || '')) ? 3 : 1),
       })).filter((x) => x.name && x.price > 0);
       if (clean.length === 0) throw new Error('没有有效的商品行');
       if (body.replace) {
