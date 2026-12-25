@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import type { Merchant, Product, ServiceModule, Settings } from '@/lib/types';
-import { cartCount, entryKey, entryPrice, loadCart, saveCart, type Cart } from '@/lib/cart';
+import { cartCount, entryKey, entryPrice, loadCart, saveCart, type Cart, type CartEntry } from '@/lib/cart';
 const BottomNav = dynamic(() => import('@/components/BottomNav'), { ssr: false });
 
 interface ModalState { product: Product; option: string; flavor: string; qty: number; }
@@ -41,6 +41,8 @@ export default function HomeClient({ initial }: { initial: Snapshot | null }) {
   const [toastMsg, setToastMsg] = useState('');
   const [readyCount, setReadyCount] = useState(0);
   const [tick, setTick] = useState(0);
+  const [cartOpen, setCartOpen] = useState(false);
+  const [editEntry, setEditEntry] = useState<{ key: string; product: Product; option: string; flavor: string; qty: number } | null>(null);
 
   useEffect(() => {
     const t = setInterval(() => setTick((x) => x + 1), 30000);
@@ -153,6 +155,30 @@ export default function HomeClient({ initial }: { initial: Snapshot | null }) {
     setTimeout(() => setToastMsg((m) => (m === msg ? '' : m)), 1500);
   }
   function updateCart(next: Cart) { setCart(next); saveCart(next); }
+  function removeEntry(key: string) { const next = { ...cart }; delete next[key]; updateCart(next); }
+  function clearCart() { if (window.confirm('确定清空购物车吗？')) updateCart({}); }
+  function confirmEdit() {
+    if (!editEntry) return;
+    const { key, product, option, flavor, qty } = editEntry;
+    const newKey = entryKey(product.id, option, flavor);
+    const next = { ...cart };
+    delete next[key];
+    next[newKey] = { productId: product.id, option, flavor, qty: (next[newKey]?.qty ?? 0) + qty };
+    updateCart(next);
+    setEditEntry(null);
+  }
+  const cartGroups = useMemo(() => {
+    const map = new Map<string, { mid: string; name: string; emoji: string; items: { key: string; e: CartEntry; product: Product; price: number }[] }>();
+    for (const [key, e] of Object.entries(cart)) {
+      const product = products.find((p) => p.id === e.productId);
+      if (!product) continue;
+      const mid = product.merchantId || '';
+      const m = merchants.find((x) => x.id === mid);
+      if (!map.has(mid)) map.set(mid, { mid, name: m?.name || '未归属商家', emoji: m?.emoji || '🏪', items: [] });
+      map.get(mid)!.items.push({ key, e, product, price: entryPrice(product, e.option) });
+    }
+    return Array.from(map.values());
+  }, [cart, products, merchants]);
   function addEntry(product: Product, option: string, flavor: string, qty: number) {
     const key = entryKey(product.id, option, flavor);
     const prev = cart[key]?.qty ?? 0;
@@ -379,8 +405,87 @@ export default function HomeClient({ initial }: { initial: Snapshot | null }) {
       {count > 0 && (
         <div className="cartbar">
           <div className="cartbar-inner">
-            <div className="info">已选 {count} 件<b>¥{total}</b></div>
+            <button type="button" className="cart-open" onClick={() => setCartOpen(true)}>
+              🛒 已选 {count} 件 <b>¥{total}</b>
+            </button>
             <Link className="btn" href="/checkout/">去结算</Link>
+          </div>
+        </div>
+      )}
+
+      {cartOpen && (
+        <div className="modal-mask" onClick={() => setCartOpen(false)}>
+          <div className="modal" onClick={(e) => e.stopPropagation()}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+              <b>购物车（{count} 件）</b>
+              <button className="btn small gray" onClick={() => setCartOpen(false)}>关闭</button>
+            </div>
+            {cartGroups.map((g) => (
+              <div key={g.mid} style={{ marginBottom: 8 }}>
+                <div className="muted" style={{ marginBottom: 4 }}>{g.emoji} {g.name}</div>
+                {g.items.map(({ key, e, product, price }) => (
+                  <div className="line-item" key={key}>
+                    <div className="emoji">{product.emoji || '🍽️'}</div>
+                    <div className="name">
+                      {product.name}
+                      {(e.option || e.flavor) && <span className="muted">（{e.option}{e.option && e.flavor ? '/' : ''}{e.flavor}）</span>}
+                      <small>¥{price} × {e.qty}</small>
+                      <div style={{ display: 'flex', gap: 6, marginTop: 6 }}>
+                        <button className="btn small gray" onClick={() => setEditEntry({ key, product, option: e.option, flavor: e.flavor, qty: e.qty })}>改规格</button>
+                        <button className="btn small danger" onClick={() => removeEntry(key)}>删除</button>
+                      </div>
+                    </div>
+                    <div className="stepper">
+                      <button onClick={() => changeQty(product, e.option, e.flavor, -1)}>−</button>
+                      <span className="qty">{e.qty}</span>
+                      <button className="plus" onClick={() => changeQty(product, e.option, e.flavor, 1)} disabled={e.qty >= product.stock}>+</button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ))}
+            <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
+              <button className="btn gray" onClick={clearCart}>清空</button>
+              <Link className="btn" style={{ flex: 1 }} href="/checkout/" onClick={() => setCartOpen(false)}>去结算 ¥{total}</Link>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {editEntry && (
+        <div className="modal-mask" onClick={() => setEditEntry(null)}>
+          <div className="modal" onClick={(e) => e.stopPropagation()}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+              <b>修改规格</b>
+              <button className="btn small gray" onClick={() => setEditEntry(null)}>×</button>
+            </div>
+            <div className="line-item" style={{ borderBottom: 'none' }}>
+              <div className="emoji">{editEntry.product.emoji || '🍽️'}</div>
+              <div className="name">{editEntry.product.name}</div>
+            </div>
+            {editEntry.product.options?.[0] && (
+              <>
+                <div className="muted" style={{ margin: '10px 0 6px' }}>{editEntry.product.options[0].name}</div>
+                <div className="chips">
+                  {editEntry.product.options[0].choices.map((c) => (
+                    <button key={c.label} className={`chip ${editEntry.option === c.label ? 'active' : ''}`} onClick={() => setEditEntry({ ...editEntry, option: c.label })}>{c.label} ¥{c.price}</button>
+                  ))}
+                </div>
+              </>
+            )}
+            {editEntry.product.flavors?.length ? (
+              <>
+                <div className="muted" style={{ margin: '10px 0 6px' }}>口味</div>
+                <div className="chips grid2">
+                  {editEntry.product.flavors.map((f) => (
+                    <button key={f} className={`chip ${editEntry.flavor === f ? 'active' : ''}`} onClick={() => setEditEntry({ ...editEntry, flavor: f })}>{f}</button>
+                  ))}
+                </div>
+              </>
+            ) : null}
+            <div style={{ marginTop: 12 }}>
+              <button className="btn block" onClick={confirmEdit}>确定修改</button>
+            </div>
           </div>
         </div>
       )}
