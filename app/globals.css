@@ -195,3 +195,21 @@ body { padding-bottom: 130px; }
 .sk-line.short { width: 60%; }
 @keyframes sk { 0% { background-position: 100% 0; } 100% { background-position: 0 0; } }
 .logo-img { width: 38px; height: 38px; border-radius: 12px; object-fit: cover; box-shadow: 0 6px 14px rgba(249,115,22,.25); }
+.admin-wrap { padding-bottom: 90px; }
+.admin-nav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; display: flex; background: #fff; border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); }
+.admin-nav button { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 0 6px; font-size: 11px; color: var(--muted); background: none; border: none; cursor: pointer; }
+.admin-nav button span { font-size: 18px; line-height: 1; }
+.admin-nav button em { font-style: normal; }
+.admin-nav button.active { color: var(--brand-dark); font-weight: 600; }
+.seg { display: flex; gap: 6px; overflow-x: auto; padding: 2px 0 8px; scrollbar-width: none; }
+.seg::-webkit-scrollbar { display: none; }
+.seg button { flex: 0 0 auto; border: 1px solid var(--line); background: #fff; color: var(--muted); padding: 7px 12px; border-radius: 999px; font-size: 12px; cursor: pointer; }
+.seg button.active { background: var(--brand); border-color: var(--brand); color: #fff; font-weight: 600; }
+.proof-thumb { border: none; background: none; padding: 0; cursor: pointer; flex: 0 0 auto; }
+.proof-thumb img { width: 48px; height: 48px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); display: block; }
+.link-btn { background: none; border: none; color: var(--brand-dark); text-decoration: underline; padding: 0; font-size: 12px; cursor: pointer; }
+.list-row { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+.list-row:last-child { border-bottom: none; }
+.notice.toast { position: sticky; top: 8px; z-index: 40; }
+.badge-dot { background: #ef4444; color: #fff; border-radius: 999px; font-size: 10px; padding: 1px 7px; margin-left: auto; }
+.sheet-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }

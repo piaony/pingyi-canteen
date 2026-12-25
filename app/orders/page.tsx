@@ -88,6 +88,11 @@ export default function OrdersPage() {
       </div>
 
       {notice && <div className="notice">{notice}</div>}
+      {orders.some((o) => o.status === 'ready') && (
+        <div className="notice">
+          📢 商家通知：订单 {orders.filter((o) => o.status === 'ready').map((o) => o.code).join('、')} 已可取货，请尽快按订单上的取货点/取餐时段去取。
+        </div>
+      )}
       <div className="card" style={{ marginBottom: 12 }}>
         <div className="field">
           <label>订单号 / 手机号</label>
