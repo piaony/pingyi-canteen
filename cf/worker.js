@@ -16,7 +16,7 @@ function seedBase() {
       cutoff: '11:30', pickup: '12:10',
       pickupPoints: ['东门', '西门', '教学楼大厅', '宿舍楼下'],
       announcement: '今日 11:30 截单，12:10 东门取货。下单后凭订单号向团长付款。',
-      paused: false, qrUrl: '', qrFileId: '', announcementImage: '', deliveryFee: 2,
+      paused: false, qrUrl: '', qrFileId: '', announcementImage: '', contact: '', deliveryFee: 2,
       riderQuestions: ['你是否能保证按时送到？', '你熟悉的楼栋/班级是？'],
       pickupTimes: [
         { label: '早上', time: '07:00' },
@@ -624,6 +624,34 @@ async function handleApi(request, env, url) {
     return json({ ok: true, message: '注册成功，等待审核' });
   }
 
+  if (p === '/api/my-orders' && method === 'GET') {
+    const codes = (url.searchParams.get('codes') || '').split(',').map((x) => x.trim()).filter(Boolean).slice(0, 20);
+    const db = await readDB(env);
+    const orders = db.orders.filter((o) => codes.includes(o.code)).map((o) => ({ id: o.id, code: o.code, status: o.status, name: o.name, className: o.className, pickupPoint: o.pickupPoint, pickupLabel: o.pickupLabel, pickupTime: o.pickupTime, pickupDate: o.pickupDate, deliveryMethod: o.deliveryMethod, deliveryAddress: o.deliveryAddress, preorder: o.preorder, total: o.total }));
+    return json({ orders });
+  }
+  if (p === '/api/orders/cancel' && method === 'POST') {
+    const body = await request.json().catch(() => ({}));
+    const db = await readDB(env);
+    const order = db.orders.find((o) => o.id === body.id && o.code === String(body.code || ''));
+    if (!order) return fail('订单不存在', 404);
+    if (order.status !== 'pending_payment') return fail('只有待付款订单可以取消', 400);
+    order.status = 'cancelled';
+    for (const it of order.items) { const pr = db.products.find((x) => x.id === it.productId); if (pr) pr.stock += it.qty; }
+    await writeDB(env, db);
+    return json({ ok: true, order });
+  }
+  if (p === '/api/orders/confirm' && method === 'POST') {
+    const body = await request.json().catch(() => ({}));
+    const db = await readDB(env);
+    const order = db.orders.find((o) => o.id === body.id && o.code === String(body.code || ''));
+    if (!order) return fail('订单不存在', 404);
+    if (order.status !== 'ready') return fail('订单还未可取货', 400);
+    order.status = 'completed';
+    order.completedAt = new Date().toISOString();
+    await writeDB(env, db);
+    return json({ ok: true, order });
+  }
   if (p === '/api/orders/rate' && method === 'POST') {
     const body = await request.json().catch(() => ({}));
     const db = await readDB(env);
@@ -736,6 +764,7 @@ async function handleApi(request, env, url) {
       if (s.pickupPoints !== undefined) next.pickupPoints = (Array.isArray(s.pickupPoints) ? s.pickupPoints : []).map((x) => String(x).trim()).filter(Boolean).slice(0, 10);
       if (s.announcement !== undefined) next.announcement = String(s.announcement || '').slice(0, 300);
       if (s.announcementImage !== undefined) next.announcementImage = String(s.announcementImage || '').slice(0, 80);
+      if (s.contact !== undefined) next.contact = String(s.contact || '').slice(0, 60);
       if (s.paused !== undefined) next.paused = !!s.paused;
       if (s.qrUrl !== undefined) next.qrUrl = String(s.qrUrl || '').slice(0, 500);
       if (s.qrFileId !== undefined) next.qrFileId = String(s.qrFileId || '').slice(0, 80);

@@ -78,6 +78,7 @@ export interface Settings {
   qrUrl: string;
   qrFileId?: string;
   announcementImage?: string;
+  contact?: string;
   deliveryFee?: number;
   morningFee?: { base: number; included: number; extra: number };
   otherFeePerUnit?: number;

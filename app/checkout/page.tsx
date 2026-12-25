@@ -45,8 +45,17 @@ export default function CheckoutPage() {
       .then(([p, s]) => {
         setProducts(p.products ?? []);
         setSettings(s.settings ?? null);
-        setPickupPoint(s.settings?.pickupPoints?.[0] ?? '');
+        const firstPoint = s.settings?.pickupPoints?.[0] ?? '';
+        setPickupPoint(firstPoint);
         setPickupTime(s.settings?.pickupTimes?.[0]?.time ?? s.settings?.pickup ?? '');
+        try {
+          const info = JSON.parse(window.localStorage.getItem('py_last_info') || '{}');
+          if (info.name) setName(info.name);
+          if (info.className) setClassName(info.className);
+          if (info.phone) setPhone(info.phone);
+          if (info.pickupPoint && (s.settings?.pickupPoints ?? []).includes(info.pickupPoint)) setPickupPoint(info.pickupPoint);
+          if (info.deliveryAddress) setDeliveryAddress(info.deliveryAddress);
+        } catch {}
       })
       .finally(() => setLoaded(true));
   }, []);
@@ -142,6 +151,11 @@ export default function CheckoutPage() {
       if (!res.ok) throw new Error(data.error || '下单失败');
       setDone(data.order as Order);
       window.localStorage.setItem('py_last_code', data.order.code);
+      try {
+        window.localStorage.setItem('py_last_info', JSON.stringify({ name, className, phone, pickupPoint, deliveryAddress }));
+        const codes: string[] = JSON.parse(window.localStorage.getItem('py_my_codes') || '[]');
+        if (!codes.includes(data.order.code)) window.localStorage.setItem('py_my_codes', JSON.stringify([...codes, data.order.code].slice(-20)));
+      } catch {}
       try {
         const prev = JSON.parse(window.localStorage.getItem('py_my_items') || '[]');
         const mine = lines.map((l) => ({ productId: l.product.id, option: l.option, flavor: l.flavor }));
@@ -314,14 +328,19 @@ export default function CheckoutPage() {
           </div>
         )}
         <div className="field">
-          <label>取餐时间 *</label>
-          <select value={pickupTime} onChange={(e) => setPickupTime(e.target.value)}>
+          <label>取餐时间 *（必选）</label>
+          <div className="chips">
             {(settings?.pickupTimes ?? []).map((t) => (
-              <option key={t.label + t.time} value={t.time}>
+              <button
+                type="button"
+                key={t.label + t.time}
+                className={`chip ${pickupTime === t.time ? 'active' : ''}`}
+                onClick={() => setPickupTime(t.time)}
+              >
                 {t.label} {t.time}
-              </option>
+              </button>
             ))}
-          </select>
+          </div>
         </div>
         <label className="check" style={{ marginBottom: 8 }}>
           <input type="checkbox" checked={preorder} onChange={(e) => setPreorder(e.target.checked)} />
@@ -354,10 +373,30 @@ export default function CheckoutPage() {
           <label>订单备注（选填）</label>
           <textarea value={note} onChange={(e) => setNote(e.target.value)} placeholder="如：放学后取、帮我留一份…" maxLength={100} />
         </div>
-        <div className="total-row">
-          <span>合计{deliveryFee > 0 ? `（含送货小费 ¥${deliveryFee}）` : ''}</span>
-          <b>¥{total}</b>
+        <div className="total-row" style={{ margin: '6px 0' }}>
+          <span className="muted">商品合计</span><span>¥{goodsTotal}</span>
         </div>
+        <div className="total-row" style={{ margin: '6px 0' }}>
+          <span className="muted">配送费</span><span>¥{deliveryFee}</span>
+        </div>
+        <div className="total-row">
+          <span>合计</span><b>¥{total}</b>
+        </div>
+        <details className="card" style={{ marginBottom: 10, padding: 10 }}>
+          <summary style={{ fontSize: 13, fontWeight: 600, cursor: 'pointer' }}>下单须知</summary>
+          <div className="muted" style={{ marginTop: 8, lineHeight: 1.8 }}>
+            1. 现金和扫码都必须上传带时间的付款凭证，否则视为未付款。<br />
+            2. 现金支付请填写给多少钱、应找多少钱，团长收款后也会上传凭证。<br />
+            3. 配送费仅对送到教室收取：早上 3 件内 {settings?.morningFee?.base ?? 1} 元，超出每件 +{settings?.morningFee?.extra ?? 0.25} 元；中午/晚上每件 {settings?.otherFeePerUnit ?? 0.8} 元；自取免费。<br />
+            4. 预订请选择未来日期和取餐时段；取货时出示订单号。<br />
+            5. 待付款订单可自行取消，取货后请点「确认已取货」。
+          </div>
+        </details>
+        {settings?.contact && (
+          <div className="muted" style={{ marginBottom: 10 }}>
+            联系团长：<a href={settings.contact.startsWith('tel:') ? settings.contact : /^1\d{10}$/.test(settings.contact) ? `tel:${settings.contact}` : undefined}>{settings.contact}</a>
+          </div>
+        )}
         {error && <div className="error">{error}</div>}
         <button className="btn block" onClick={submit} disabled={submitting || uploading}>
           {submitting ? '提交中…' : `提交订单 · ¥${total}`}

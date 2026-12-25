@@ -33,6 +33,8 @@ export default function HomeClient({ initial }: { initial: Snapshot | null }) {
   const [loading, setLoading] = useState(!initial);
   const [modal, setModal] = useState<ModalState | null>(null);
   const [flavorQuery, setFlavorQuery] = useState('');
+  const [toastMsg, setToastMsg] = useState('');
+  const [readyCount, setReadyCount] = useState(0);
   const [tick, setTick] = useState(0);
 
   useEffect(() => {
@@ -43,6 +45,15 @@ export default function HomeClient({ initial }: { initial: Snapshot | null }) {
   useEffect(() => {
     setCart(loadCart());
     try { setMyItems(JSON.parse(window.localStorage.getItem('py_my_items') || '[]')); } catch {}
+    try {
+      const codes: string[] = JSON.parse(window.localStorage.getItem('py_my_codes') || '[]');
+      if (codes.length) {
+        fetch(`/api/my-orders?codes=${encodeURIComponent(codes.slice(-10).join(','))}`)
+          .then((r) => r.json())
+          .then((d) => setReadyCount((d.orders || []).filter((o: { status: string }) => o.status === 'ready').length))
+          .catch(() => {});
+      }
+    } catch {}
     fetch('/api/bootstrap')
       .then((r) => r.json())
       .then((d) => {
@@ -126,6 +137,14 @@ export default function HomeClient({ initial }: { initial: Snapshot | null }) {
     return { label: target.label, time: target.time, tomorrow: !next, diff };
   }, [settings, tick]);
 
+  function showToast(msg: string) {
+    setToastMsg(msg);
+    setTimeout(() => setToastMsg((m) => (m === msg ? '' : m)), 1500);
+  }
+  const hotIds = useMemo(() => new Set(Object.entries(sales).filter(([, q]) => q > 0).sort((a, b) => b[1] - a[1]).slice(0, 10).map(([id]) => id)), [sales]);
+  const CAT_EMOJI: Record<string, string> = { 炒酸奶: '🍧', 酸奶罐罐: '🥛', 馄饨: '🥟', 麻辣烫: '🍜', 三明治: '🥪', 麻糍: '🍡', 焗饭系列: '🍚', 披萨系列: '🍕', 拌饭系列: '🍚', 塞牙缝系列: '🍟', 另外加料: '➕', 招牌简餐: '🍱', 进店必点: '🔥', 招牌推荐: '⭐', 轻乳鲜茶: '🍵', 水果鲜茶: '🍋', 风味果奶: '🥛', 噗呲气泡: '🫧' };
+  const catEmoji = (c: string) => CAT_EMOJI[c] || '🍴';
+
   function updateCart(next: Cart) { setCart(next); saveCart(next); }
   function addEntry(product: Product, option: string, flavor: string, qty: number) {
     const key = entryKey(product.id, option, flavor);
@@ -155,6 +174,7 @@ export default function HomeClient({ initial }: { initial: Snapshot | null }) {
     if (!modal) return;
     addEntry(modal.product, modal.option, modal.flavor, modal.qty);
     setModal(null);
+    showToast('已加入购物车');
   }
 
   const count = cartCount(cart);
@@ -177,7 +197,7 @@ export default function HomeClient({ initial }: { initial: Snapshot | null }) {
         ) : (
           <div className="emoji">{p.emoji || '🍽️'}</div>
         )}
-        <h3>{p.name}</h3>
+        <h3>{hotIds.has(p.id) && <span className="hot-tag">热销</span>}{p.name}</h3>
         <div className="spec">{merchantName(p.merchantId)}{p.flavors?.length ? ` · ${p.flavors.length} 种口味` : ''}</div>
         <div className="stock">{soldOut ? '已售罄' : `已售 ${sales[p.id] || 0} · 剩 ${p.stock}`}</div>
         <div className="bottom">
@@ -188,7 +208,7 @@ export default function HomeClient({ initial }: { initial: Snapshot | null }) {
             <div className="stepper" onClick={(e) => e.stopPropagation()}>
               {qty > 0 && <button onClick={() => changeQty(p, '', '', -1)} disabled={closed}>−</button>}
               {qty > 0 && <span className="qty">{qty}</span>}
-              <button className="plus" onClick={() => changeQty(p, '', '', 1)} disabled={closed || soldOut || qty >= p.stock}>+</button>
+              <button className="plus" onClick={() => { changeQty(p, '', '', 1); showToast('已加入购物车'); }} disabled={closed || soldOut || qty >= p.stock}>+</button>
             </div>
           )}
         </div>
@@ -211,6 +231,13 @@ export default function HomeClient({ initial }: { initial: Snapshot | null }) {
         <div className="top-links"><Link href="/orders">我的订单</Link></div>
       </div>
 
+      {readyCount > 0 && (
+        <Link href="/orders/" style={{ display: 'block' }}>
+          <div className="notice" style={{ background: '#ecfdf5', borderColor: '#a7f3d0', color: '#065f46' }}>
+            📢 你有 {readyCount} 个订单已可取货，点击查看取货信息 →
+          </div>
+        </Link>
+      )}
       {settings && (
         <div className={`notice ${closed ? 'closed' : ''}`}>
           {closed ? '团长暂时关闭了下单，请稍后再来。' : settings.announcement || '随时可下单，选择取餐时间即可。'}
@@ -304,7 +331,7 @@ export default function HomeClient({ initial }: { initial: Snapshot | null }) {
           {categories.length > 1 && (
             <div className="tabs" style={{ paddingTop: 0 }}>
               {categories.map((c) => (
-                <button key={c} className={`tab ${category === c ? 'active' : ''}`} onClick={() => setCategory(c)}>{c}</button>
+                <button key={c} className={`tab ${category === c ? 'active' : ''}`} onClick={() => setCategory(c)}>{c === '全部' ? c : `${catEmoji(c)} ${c}`}</button>
               ))}
             </div>
           )}
@@ -334,6 +361,8 @@ export default function HomeClient({ initial }: { initial: Snapshot | null }) {
           </div>
         </div>
       )}
+
+      {toastMsg && <div className="toast">{toastMsg}</div>}
 
       {modal && (
         <div className="modal-mask" onClick={() => setModal(null)}>

@@ -689,6 +689,12 @@ export default function AdminPage() {
               </div>
 
               <div className="card" style={{ marginBottom: 10 }}>
+                <b>联系团长</b>
+                <div className="field" style={{ marginTop: 8 }}><input value={s.contact ?? ''} onChange={(e) => setSettingsDraft({ ...s, contact: e.target.value })} placeholder="微信号 / 手机号，展示给学生" /></div>
+                <button className="btn small" disabled={busy} onClick={() => saveSettings({ contact: s.contact ?? '' }, '联系方式已保存')}>保存联系方式</button>
+              </div>
+
+              <div className="card" style={{ marginBottom: 10 }}>
                 <b>商家收款码</b>
                 <div className="field" style={{ marginTop: 8 }}>
                   <input type="file" accept="image/*" disabled={uploading} onChange={uploadQr} />

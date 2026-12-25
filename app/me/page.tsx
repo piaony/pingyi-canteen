@@ -1,9 +1,14 @@
 'use client';
 
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import BottomNav from '@/components/BottomNav';
 
 export default function MePage() {
+  const [contact, setContact] = useState('');
+  useEffect(() => {
+    fetch('/api/settings').then((r) => r.json()).then((d) => setContact(d.settings?.contact || '')).catch(() => {});
+  }, []);
   function clearLocal() {
     if (!window.confirm('确定清除本机的购物车和常买记录吗？')) return;
     window.localStorage.removeItem('py_cart_v1');
@@ -20,6 +25,12 @@ export default function MePage() {
         <Link className="btn block ghost" href="/rider/" style={{ marginBottom: 8 }}>注册 / 登录送货员</Link>
         <Link className="btn block ghost" href="/">返回菜单</Link>
       </div>
+      {contact && (
+        <div className="card" style={{ marginBottom: 10 }}>
+          <b>联系团长</b>
+          <div className="muted" style={{ marginTop: 6 }}>{contact}</div>
+        </div>
+      )}
       <div className="card">
         <b>本机记录</b>
         <p className="muted" style={{ marginTop: 6 }}>购物车和“常买”只保存在这台手机上，清除不影响订单数据。</p>

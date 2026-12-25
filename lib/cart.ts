@@ -38,6 +38,7 @@ export function loadCart(): Cart {
 export function saveCart(cart: Cart): void {
   if (typeof window === 'undefined') return;
   window.localStorage.setItem(KEY, JSON.stringify(cart));
+  window.dispatchEvent(new Event('py-cart-changed'));
 }
 
 export function cartCount(cart: Cart): number {

@@ -14,6 +14,9 @@ export default function OrdersPage() {
   const [loading, setLoading] = useState(false);
   const [notice, setNotice] = useState('');
   const [rateDraft, setRateDraft] = useState<Record<string, { stars: number; comment: string }>>({});
+  const [preview, setPreview] = useState<{ url: string; title: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [contact, setContact] = useState('');
 
   function reorder(o: Order) {
     const cart = loadCart();
@@ -23,6 +26,31 @@ export default function OrdersPage() {
     }
     saveCart(cart);
     window.location.href = '/checkout/';
+  }
+
+  async function cancelOrder(o: Order) {
+    if (!window.confirm('确定取消这个待付款订单吗？')) return;
+    setBusy(true);
+    try {
+      const res = await fetch('/api/orders/cancel', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: o.id, code: o.code }) });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(d.error || '取消失败');
+      setNotice('订单已取消');
+      await search(q);
+    } catch (e) { setNotice(e instanceof Error ? e.message : '取消失败'); }
+    finally { setBusy(false); }
+  }
+  async function confirmOrder(o: Order) {
+    if (!window.confirm('确认已经取到货了吗？')) return;
+    setBusy(true);
+    try {
+      const res = await fetch('/api/orders/confirm', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: o.id, code: o.code }) });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(d.error || '操作失败');
+      setNotice('已确认取货，祝用餐愉快');
+      await search(q);
+    } catch (e) { setNotice(e instanceof Error ? e.message : '操作失败'); }
+    finally { setBusy(false); }
   }
 
   async function submitRating(o: Order) {
@@ -48,6 +76,7 @@ export default function OrdersPage() {
   }
 
   useEffect(() => {
+    fetch('/api/settings').then((r) => r.json()).then((d) => setContact(d.settings?.contact || '')).catch(() => {});
     const last = window.localStorage.getItem('py_last_code');
     if (last) {
       setQ(last);
@@ -108,6 +137,7 @@ export default function OrdersPage() {
         </button>
       </div>
 
+      {contact && <div className="muted" style={{ marginBottom: 10 }}>联系团长：{contact}</div>}
       {searched && orders.length === 0 && <div className="empty">没有找到订单，请核对订单号或手机号</div>}
 
       {orders.map((o) => (
@@ -116,6 +146,23 @@ export default function OrdersPage() {
             <span className="code">订单号 {o.code}</span>
             <span className={`badge ${o.status}`}>{STATUS_LABEL[o.status]}</span>
           </div>
+          {o.status === 'cancelled' ? (
+            <div className="muted">订单已取消</div>
+          ) : (
+            <div className="steps-line">
+              {(['pending_payment', 'paid', 'ready', 'completed'] as const).map((st) => {
+                const idx = (['pending_payment', 'paid', 'ready', 'completed'] as const).indexOf(o.status as 'pending_payment' | 'paid' | 'ready' | 'completed');
+                const i = (['pending_payment', 'paid', 'ready', 'completed'] as const).indexOf(st);
+                return <span key={st} className={i <= idx ? 'done' : ''}>{STATUS_LABEL[st]}</span>;
+              })}
+            </div>
+          )}
+          {(o.status === 'paid' || o.status === 'ready') && (
+            <div className="pickup-code">
+              <span className="muted">取货码</span>
+              <b>{o.code}</b>
+            </div>
+          )}
           <div className="order-meta">
             {o.name} · {o.className} · {o.pickupPoint}
             <br />
@@ -136,8 +183,18 @@ export default function OrdersPage() {
             <span className="muted">合计</span>
             <b>¥{o.total}</b>
           </div>
+          {o.proofFileId && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 8 }}>
+              <span className="muted">我的付款凭证</span>
+              <button type="button" className="proof-thumb" onClick={() => setPreview({ url: `/api/file?id=${o.proofFileId}`, title: `付款凭证 ${o.code}` })}>
+                <img src={`/api/file?id=${o.proofFileId}`} alt="付款凭证" />
+              </button>
+            </div>
+          )}
           <div className="admin-actions">
             <button className="btn small ghost" onClick={() => reorder(o)}>再来一单</button>
+            {o.status === 'pending_payment' && <button className="btn small danger" disabled={busy} onClick={() => cancelOrder(o)}>取消订单</button>}
+            {o.status === 'ready' && <button className="btn small" disabled={busy} onClick={() => confirmOrder(o)}>确认已取货</button>}
           </div>
           {o.status === 'completed' && !o.rating && (
             <div style={{ marginTop: 8 }}>
@@ -167,6 +224,17 @@ export default function OrdersPage() {
         </div>
       ))}
 
+      {preview && (
+        <div className="modal-mask" onClick={() => setPreview(null)}>
+          <div className="modal" onClick={(e) => e.stopPropagation()}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+              <b>{preview.title}</b>
+              <button className="btn small gray" onClick={() => setPreview(null)}>关闭</button>
+            </div>
+            <img src={preview.url} alt={preview.title} style={{ width: '100%', borderRadius: 10 }} />
+          </div>
+        </div>
+      )}
       <BottomNav />
     </div>
   );
