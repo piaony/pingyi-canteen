@@ -25,6 +25,7 @@ function seedBase() {
       ],
       morningFee: { base: 1, included: 3, extra: 0.25 },
       otherFeePerUnit: 0.8,
+      notify: { channel: 'pushplus', token: '', events: { orders: true, leaders: true, riders: true, submissions: true } },
       categories: ['早餐', '午餐', '晚餐', '学习用具', '商品'],
     },
     merchants: [
@@ -433,7 +434,37 @@ function checkPasswordStrength(pw) {
   if (String(pw).length < 8 || !/[A-Za-z]/.test(pw) || !/\d/.test(pw)) throw new Error('密码至少 8 位，且要包含字母和数字');
 }
 
-async function handleApi(request, env, url) {
+async function sendPush(notifyCfg, title, content) {
+  if (!notifyCfg || !notifyCfg.token) return;
+  const ch = notifyCfg.channel || 'pushplus';
+  try {
+    if (ch === 'pushplus') {
+      await fetch('https://www.pushplus.plus/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token: notifyCfg.token, title, content, template: 'txt' }),
+      });
+    } else if (ch === 'serverchan') {
+      const url = `https://sctapi.ftqq.com/${encodeURIComponent(notifyCfg.token)}.send`;
+      await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ title, desp: content }).toString() });
+    } else if (ch === 'wecom') {
+      await fetch(notifyCfg.token, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ msgtype: 'text', text: { content: `${title}\n${content}` } }),
+      });
+    }
+  } catch {}
+}
+function pushEvent(env, ctx, db, event, title, content) {
+  const n = db.settings?.notify;
+  if (!n || !n.token) return;
+  if (n.events && n.events[event] === false) return;
+  const p = sendPush(n, title, content);
+  if (ctx && ctx.waitUntil) ctx.waitUntil(p); else p.catch(() => {});
+}
+
+async function handleApi(request, env, url, ctx) {
   const p = url.pathname;
   const method = request.method;
 
@@ -561,6 +592,7 @@ async function handleApi(request, env, url) {
     for (const r of resolved) r.product.stock -= r.qty;
     db.orders.push(order);
     await writeDB(env, db);
+    pushEvent(env, ctx, db, 'orders', '🔔 新订单', `${order.code} · ${order.name}（${order.className}）· ¥${order.total} · ${order.paymentMethod === 'cash' ? '现金' : '扫码'} · ${order.deliveryMethod === 'delivery' ? '送货上门' : '自取'} · ${order.pickupLabel || ''} ${order.pickupTime || ''}`);
     return json({ order }, 201);
   }
   if (p === '/api/upload' && method === 'POST') {
@@ -615,6 +647,7 @@ async function handleApi(request, env, url) {
     db.users.push(u);
     inv.used = true; inv.usedBy = u.id;
     await writeDB(env, db);
+    pushEvent(env, ctx, db, 'leaders', '👤 团长申请', `${u.name || u.username}（${u.username}）申请成为团长，请到后台审核`);
     return json({ ok: true, message: '注册成功，等待董事审核' });
   }
   if (p === '/api/auth/register-rider' && method === 'POST') {
@@ -630,6 +663,7 @@ async function handleApi(request, env, url) {
     const u = await makeUser({ role: 'rider', username, password: String(body.password), name: String(body.name || '').trim(), phone: String(body.phone || '').trim(), className: String(body.className || '').trim(), status: 'pending', answers });
     db.users.push(u);
     await writeDB(env, db);
+    pushEvent(env, ctx, db, 'riders', '🛵 送货员申请', `${u.name || u.username}（${u.username}）申请成为送货员，请到后台审核`);
     return json({ ok: true, message: '注册成功，等待审核' });
   }
 
@@ -676,6 +710,7 @@ async function handleApi(request, env, url) {
     db.submissions.push(item);
     if (db.submissions.length > 300) db.submissions = db.submissions.slice(-300);
     await writeDB(env, db);
+    pushEvent(env, ctx, db, 'submissions', type === 'merchant' ? '🏪 商家入驻申请' : '📝 新投稿', `${name || '匿名'}：${content}`);
     return json({ ok: true, submission: item }, 201);
   }
   if (p === '/api/orders/rate' && method === 'POST') {
@@ -727,6 +762,21 @@ async function handleApi(request, env, url) {
   const a = await authUser(request, env);
   if (p.startsWith('/api/admin/') || p === '/api/invite') {
     if (!a || !['leader', 'director'].includes(a.user.role)) return fail('未登录或无权限', 401);
+  }
+  if (p === '/api/admin/notify' && method === 'GET') {
+    const db = a.db;
+    const orders = [...db.orders].sort((x, y) => y.createdAt.localeCompare(x.createdAt));
+    const pendingLeaders = db.users.filter((u) => u.role === 'leader' && u.status === 'pending');
+    const pendingRiders = db.users.filter((u) => u.role === 'rider' && u.status === 'pending');
+    return json({
+      orderCount: orders.length,
+      pendingPayment: orders.filter((o) => o.status === 'pending_payment').length,
+      readyCount: orders.filter((o) => o.status === 'ready').length,
+      pendingLeaders: pendingLeaders.length,
+      pendingRiders: pendingRiders.length,
+      pendingSubmissions: (db.submissions || []).filter((x) => x.status === 'pending').length,
+      latestOrder: orders[0] ? { code: orders[0].code, name: orders[0].name, total: orders[0].total, createdAt: orders[0].createdAt } : null,
+    });
   }
   if (p === '/api/invite' && method === 'POST') {
     const inv = { token: rid('inv').replace(/[^a-z0-9-]/gi, ''), role: 'leader', createdBy: a.user.id, used: false, usedBy: '', createdAt: new Date().toISOString() };
@@ -802,6 +852,19 @@ async function handleApi(request, env, url) {
         next.morningFee = { base: Math.max(0, Number(mf.base) || 0), included: Math.max(0, Math.floor(Number(mf.included) || 0)), extra: Math.max(0, Number(mf.extra) || 0) };
       }
       if (s.otherFeePerUnit !== undefined) next.otherFeePerUnit = Math.max(0, Number(s.otherFeePerUnit) || 0);
+      if (s.notify !== undefined) {
+        const n = s.notify || {};
+        next.notify = {
+          channel: ['pushplus', 'serverchan', 'wecom', 'none'].includes(n.channel) ? n.channel : 'pushplus',
+          token: String(n.token || '').slice(0, 300),
+          events: {
+            orders: n.events?.orders !== false,
+            leaders: n.events?.leaders !== false,
+            riders: n.events?.riders !== false,
+            submissions: n.events?.submissions !== false,
+          },
+        };
+      }
       if (s.riderQuestions !== undefined) next.riderQuestions = (Array.isArray(s.riderQuestions) ? s.riderQuestions : []).map((x) => String(x).trim()).filter(Boolean).slice(0, 10);
       if (s.pickupTimes !== undefined) next.pickupTimes = (Array.isArray(s.pickupTimes) ? s.pickupTimes : []).map((x) => ({ label: String(x.label || '').trim().slice(0, 12), time: String(x.time || '') })).filter((x) => x.label && /^\d{2}:\d{2}$/.test(x.time)).slice(0, 12);
       if (s.categories !== undefined) next.categories = (Array.isArray(s.categories) ? s.categories : []).map((x) => String(x).trim()).filter(Boolean).slice(0, 20);
@@ -888,6 +951,12 @@ async function handleApi(request, env, url) {
       u.status = body.action === 'approve-user' ? 'active' : 'rejected';
       addLog(db, a.user, body.action, u.username);
       await writeDB(env, db);
+      return json({ ok: true });
+    }
+    if (body.action === 'notify-test') {
+      const n = db.settings?.notify;
+      if (!n || !n.token) throw new Error('请先填写并保存推送 token');
+      await sendPush(n, '✅ 测试通知', '校园美食站后台通知测试成功，收到这条说明配置正确。');
       return json({ ok: true });
     }
     if (body.action === 'submission-status') {
@@ -1041,11 +1110,11 @@ async function handleApi(request, env, url) {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(request);
     for (let i = 0; i < 4; i++) {
-      try { return await handleApi(request.clone(), env, url); }
+      try { return await handleApi(request.clone(), env, url, ctx); }
       catch (e) {
         if (e instanceof Error && e.message === 'CONFLICT') { await new Promise((r) => setTimeout(r, 20 + Math.random() * 60)); continue; }
         return fail(e instanceof Error ? e.message : '服务器开小差了', 400);

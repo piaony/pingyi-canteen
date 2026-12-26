@@ -90,6 +90,24 @@ function OptionEditor({ p, onChange }: { p: Product; onChange: (o: Product['opti
   );
 }
 
+function notify(title: string, body: string) {
+  if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
+  try { new Notification(title, { body, icon: '/icon-192.png', tag: title }); } catch {}
+}
+function beep() {
+  try {
+    const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    const ctx = new Ctx();
+    ctx.resume?.();
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    o.connect(g); g.connect(ctx.destination);
+    o.frequency.value = 880; g.gain.value = 0.06;
+    o.start();
+    setTimeout(() => { o.stop(); ctx.close(); }, 200);
+  } catch {}
+}
+
 export default function AdminPage() {
   const [authed, setAuthed] = useState<boolean | null>(null);
   const [username, setUsername] = useState('');
@@ -121,6 +139,7 @@ export default function AdminPage() {
   const [expandedOrder, setExpandedOrder] = useState('');
   const [selectedOrders, setSelectedOrders] = useState<Record<string, boolean>>({});
   const [selectedProducts, setSelectedProducts] = useState<Record<string, boolean>>({});
+  const [notifyOn, setNotifyOn] = useState(false);
   const [servicesDraft, setServicesDraft] = useState<ServiceModule[]>([]);
   const [editingService, setEditingService] = useState<ServiceModule | null>(null);
 
@@ -162,6 +181,57 @@ export default function AdminPage() {
     const t = setInterval(() => { if (!busy) load({ keepDrafts: true }).catch(() => {}); }, 30000);
     return () => clearInterval(t);
   }, [authed, data, tab, busy, editing]);
+
+  useEffect(() => {
+    const prevTitle = document.title;
+    const link = (document.querySelector('link[rel="manifest"]') as HTMLLinkElement | null) || (() => { const l = document.createElement('link'); l.rel = 'manifest'; document.head.appendChild(l); return l; })();
+    const prevHref = link.getAttribute('href');
+    link.setAttribute('href', '/admin-manifest.webmanifest');
+    document.title = '管理端 · 校园美食站';
+    return () => { if (prevHref) link.setAttribute('href', prevHref); document.title = prevTitle; };
+  }, []);
+
+  useEffect(() => { setNotifyOn(typeof Notification !== 'undefined' && Notification.permission === 'granted'); }, []);
+
+  useEffect(() => {
+    if (!authed || !data) return;
+    let last: { orderCount: number; pendingLeaders: number; pendingRiders: number; pendingSubmissions: number } | null = null;
+    try { last = JSON.parse(localStorage.getItem('py_notify_state') || 'null'); } catch {}
+    const check = async () => {
+      try {
+        const res = await fetch('/api/admin/notify', { cache: 'no-store' });
+        if (!res.ok) return;
+        const n = await res.json();
+        if (last) {
+          if (n.orderCount > last.orderCount) {
+            notify('🔔 新订单', n.latestOrder ? `${n.latestOrder.code} ${n.latestOrder.name} ¥${n.latestOrder.total}` : '有新订单');
+            beep();
+          }
+          if (n.pendingLeaders > last.pendingLeaders) { notify('团长申请', '有新的团长注册申请待审核'); beep(); }
+          if (n.pendingRiders > last.pendingRiders) { notify('送货员申请', '有新的送货员注册申请待审核'); beep(); }
+          if (n.pendingSubmissions > last.pendingSubmissions) { notify('新投稿', '有新的学生投稿或商家入驻'); beep(); }
+        }
+        last = { orderCount: n.orderCount, pendingLeaders: n.pendingLeaders, pendingRiders: n.pendingRiders, pendingSubmissions: n.pendingSubmissions };
+        localStorage.setItem('py_notify_state', JSON.stringify(last));
+      } catch {}
+    };
+    check();
+    const t = setInterval(check, 15000);
+    return () => clearInterval(t);
+  }, [authed, data]);
+
+  async function enableNotify() {
+    if (typeof Notification === 'undefined') { setError('当前浏览器不支持系统通知'); return; }
+    const p = await Notification.requestPermission();
+    setNotifyOn(p === 'granted');
+    if (p === 'granted') {
+      notify('通知已开启', '有新订单或申请时会提醒你');
+      setMsg('通知已开启');
+      setTimeout(() => setMsg(''), 1800);
+    } else {
+      setError('未授予通知权限，可在浏览器设置里开启');
+    }
+  }
 
   async function login() {
     setLoginError('');
@@ -426,6 +496,7 @@ export default function AdminPage() {
               <button className="btn small" onClick={() => { setTab('more'); setSub('merchants'); }}>商家一键上架</button>
               <button className="btn small" onClick={() => { setTab('more'); setSub('invite'); }}>邀请团长</button>
               <button className="btn small gray" disabled={busy} onClick={() => saveSettings({ paused: !s.paused }, s.paused ? '已恢复接单' : '已暂停接单')}>{s.paused ? '恢复接单' : '暂停接单'}</button>
+              {!notifyOn && <button className="btn small" onClick={enableNotify}>🔔 开启通知</button>}
             </div>
           </div>
         </div>
@@ -639,6 +710,7 @@ export default function AdminPage() {
           <div className="list-row" onClick={() => setSub('audit')}><span>✅ 审核</span>{pendingAudit > 0 && <span className="badge-dot">{pendingAudit}</span>}</div>
           <div className="list-row" onClick={() => setSub('invite')}><span>✉️ 邀请团长</span><span className="muted">生成邀请链接</span></div>
           {data.isDirector && <div className="list-row" onClick={() => setSub('logs')}><span>📋 日志与备份</span><span className="muted">董事</span></div>}
+          <div className="muted" style={{ marginTop: 10 }}>在浏览器菜单选择「添加到主屏幕」即可把后台当 App 使用，打开后可在首页开启消息通知。</div>
         </div>
       )}
 
@@ -824,6 +896,63 @@ export default function AdminPage() {
                 <b>送货员注册问题</b>
                 <div className="field" style={{ marginTop: 8 }}><textarea value={(s.riderQuestions ?? []).join('\n')} onChange={(e) => setSettingsDraft({ ...s, riderQuestions: e.target.value.split('\n').map((x) => x.trim()).filter(Boolean) })} /></div>
                 <button className="btn small" disabled={busy} onClick={() => saveSettings({ riderQuestions: s.riderQuestions ?? [] }, '问题已保存')}>保存问题</button>
+              </div>
+
+              <div className="card" style={{ marginBottom: 10 }}>
+                <b>消息通知（微信推送）</b>
+                <p className="muted" style={{ marginTop: 6 }}>团长微信关注 PushPlus 或 Server酱公众号并绑定后，有新订单/申请会自动推送到微信。</p>
+                <div className="field">
+                  <label>推送渠道</label>
+                  <select
+                    value={s.notify?.channel ?? 'pushplus'}
+                    onChange={(e) => setSettingsDraft({ ...s, notify: { channel: e.target.value, token: s.notify?.token ?? '', events: s.notify?.events ?? { orders: true, leaders: true, riders: true, submissions: true } } })}
+                  >
+                    <option value="pushplus">PushPlus（pushplus.plus）</option>
+                    <option value="serverchan">Server酱（sct.ftqq.com）</option>
+                    <option value="wecom">企业微信群机器人</option>
+                    <option value="none">不启用</option>
+                  </select>
+                </div>
+                <div className="field">
+                  <label>Token / SendKey / Webhook</label>
+                  <input
+                    value={s.notify?.token ?? ''}
+                    onChange={(e) => setSettingsDraft({ ...s, notify: { channel: s.notify?.channel ?? 'pushplus', token: e.target.value, events: s.notify?.events ?? { orders: true, leaders: true, riders: true, submissions: true } } })}
+                    placeholder="PushPlus token / Server酱 SendKey / 企业微信 webhook 地址"
+                  />
+                </div>
+                <div className="field">
+                  <label>通知哪些事件</label>
+                  <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                    {([['orders', '新订单'], ['leaders', '团长申请'], ['riders', '送货员申请'], ['submissions', '投稿/入驻']] as const).map(([k, v]) => (
+                      <label className="check" key={k}>
+                        <input
+                          type="checkbox"
+                          checked={s.notify?.events?.[k] !== false}
+                          onChange={(e) => setSettingsDraft({
+                            ...s,
+                            notify: {
+                              channel: s.notify?.channel ?? 'pushplus',
+                              token: s.notify?.token ?? '',
+                              events: {
+                                orders: s.notify?.events?.orders !== false,
+                                leaders: s.notify?.events?.leaders !== false,
+                                riders: s.notify?.events?.riders !== false,
+                                submissions: s.notify?.events?.submissions !== false,
+                                [k]: e.target.checked,
+                              },
+                            },
+                          })}
+                        />
+                        {v}
+                      </label>
+                    ))}
+                  </div>
+                </div>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <button className="btn small" disabled={busy} onClick={() => saveSettings({ notify: s.notify ?? { channel: 'pushplus', token: '', events: { orders: true, leaders: true, riders: true, submissions: true } } }, '通知设置已保存')}>保存通知设置</button>
+                  <button className="btn small ghost" disabled={busy} onClick={() => action({ action: 'notify-test' }, '已发送测试通知，请查看微信')}>发送测试</button>
+                </div>
               </div>
 
               <div className="card">

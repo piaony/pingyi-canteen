@@ -94,6 +94,7 @@ export interface Settings {
   deliveryFee?: number;
   morningFee?: { base: number; included: number; extra: number };
   otherFeePerUnit?: number;
+  notify?: { channel: string; token: string; events: { orders: boolean; leaders: boolean; riders: boolean; submissions: boolean } };
   riderQuestions?: string[];
   pickupTimes?: { label: string; time: string }[];
   categories?: string[];
